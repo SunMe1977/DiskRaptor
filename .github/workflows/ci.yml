@@ -41,7 +41,7 @@ jobs:
         uses: taiki-e/install-action@v2
         with:
           tool: cargo-nextest
-      - run: cargo nextest run --manifest-path src-tauri/Cargo.toml --profile ci --config build.warnings=allow
+      - run: cargo nextest run --manifest-path src-tauri/Cargo.toml --profile ci --config build.warnings="allow"
         env:
           SCCACHE_GHA_ENABLED: "true"
           RUSTC_WRAPPER: "sccache"
