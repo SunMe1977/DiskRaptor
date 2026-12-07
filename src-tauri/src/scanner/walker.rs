@@ -1235,11 +1235,10 @@ mod tests {
             std::fs::write(dir.join("real_file.txt"), b"data").unwrap();
 
             // Create symlinks (symlink works for both files and directories on Unix)
-            symlink(&dir.join("real_dir"), &dir.join("link_to_dir")).unwrap();
-            symlink(&dir.join("real_file.txt"), &dir.join("link_to_file")).unwrap();
+            symlink(dir.join("real_dir"), dir.join("link_to_dir")).unwrap();
+            symlink(dir.join("real_file.txt"), dir.join("link_to_file")).unwrap();
 
             let root = dir.to_string_lossy().to_string();
-            let cb: super::ScanProgressCallback = Box::new(|_, _, _, _| {});
 
             // Scan with follow_symlinks = false (default)
             let cfg_no_follow = super::ScanConfig {
