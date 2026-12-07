@@ -46,6 +46,7 @@ pub(crate) use system::{
     kill_process, list_downloads_candidates, list_drives, list_installed_apps, list_processes,
     list_volumes_via_sysinfo, optimize_memory, parse_system_profiler_disks, pick_directory,
     request_permissions, restart_as_admin, run_app_update, uninstall_app,
+    get_tauri_api_version,
 };
 #[cfg(not(target_os = "windows"))]
 #[allow(unused_imports)]

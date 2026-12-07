@@ -1,6 +1,6 @@
 {
   "name": "diskraptor",
-  "version": "1.0.58",
+  "version": "1.0.59",
   "private": true,
   "description": "Ultra-fast disk space analyzer",
   "engines": {

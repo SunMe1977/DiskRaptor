@@ -160,6 +160,63 @@ await w.maximize();
       return;
     }
 
+    // -- Tauri API version compatibility check ---------------------------------
+    // Frontend expects a specific IPC API version. If backend version is
+    // incompatible (e.g., after an update that changed command signatures),
+    // show a reload prompt instead of a broken UI.
+    (async function checkApiVersion() {
+      try {
+        const res = await window.__TAURI__.invoke("get_tauri_api_version");
+        const apiVersion = res?.api_version || "0.0.0";
+        const appVersion = res?.app_version || "unknown";
+        // Frontend's expected API version — bump when frontend command signatures change
+        const EXPECTED_API_VERSION = "2.0.0";
+        if (apiVersion !== EXPECTED_API_VERSION) {
+          console.warn(
+            "API version mismatch: frontend expects " +
+              EXPECTED_API_VERSION +
+              ", backend provides " +
+              apiVersion +
+              " (app v" +
+              appVersion +
+              ")"
+          );
+          // Show a non-blocking reload prompt
+          window.showToast(
+            "Version mismatch detected (backend v" +
+              appVersion +
+              ", API " +
+              apiVersion +
+              "). Please reload the app.",
+            "warning",
+            0 // persistent
+          );
+          // Add a reload button to the toast area
+          const reloadBtn = document.createElement("button");
+          reloadBtn.textContent = "Reload Now";
+          reloadBtn.style.cssText =
+            "margin-left:8px;padding:4px 10px;border:none;border-radius:4px;background:#238636;color:#fff;cursor:pointer;";
+          reloadBtn.onclick = () => location.reload();
+          const toastContainer = document.getElementById("toast-container");
+          if (toastContainer) {
+            const toasts = toastContainer.querySelectorAll(".toast");
+            const lastToast = toasts[toasts.length - 1];
+            if (lastToast) lastToast.appendChild(reloadBtn);
+          }
+        } else {
+          console.debug(
+            "API version OK: " +
+              apiVersion +
+              " (app v" +
+              appVersion +
+              ")"
+          );
+        }
+      } catch (e) {
+        console.debug("API version check failed:", e);
+      }
+    })();
+
     // -- APFS cleanup on startup
     let __apfsCleanupCancelled = false;
     (async function () {

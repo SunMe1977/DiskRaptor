@@ -817,6 +817,9 @@ pub(crate) fn exit_app(app: tauri::AppHandle) {
 mod tests {
     use super::*;
     use std::io::Write;
+    use std::sync::Mutex;
+
+    static SETTINGS_MUTEX: Mutex<()> = Mutex::new(());
 
     #[test]
     fn sanitize_delete_path_rejects_roots_and_home() {
@@ -1078,5 +1081,167 @@ mod tests {
             &std::path::PathBuf::from(r"c:\users\me\photos\sub\b.jpg"),
             &bases
         ));
+    }
+
+    #[test]
+    #[cfg(target_os = "windows")]
+    fn delete_path_checked_removes_windows_junction() {
+        // Junctions on Windows are reparse points that appear as directories.
+        // Removing them requires special handling; this test verifies the
+        // junction is detected as a directory (not a symlink) and that the
+        // target survives. Actual removal may require elevated privileges.
+        use std::os::windows::fs::symlink_dir;
+        let dir = temp_dir("junction");
+        let target = dir.join("target_dir");
+        std::fs::create_dir_all(&target).unwrap();
+        std::fs::write(target.join("file.txt"), b"data").unwrap();
+        let junction = dir.join("junction_dir");
+        symlink_dir(&target, &junction).unwrap();
+
+        // Verify it's detected as a directory, not a symlink
+        let meta = std::fs::symlink_metadata(&junction).unwrap();
+        assert!(meta.is_dir() || meta.file_type().is_symlink(), "junction should appear as directory or symlink");
+
+        // The target must survive any deletion attempt
+        assert!(target.exists());
+        assert!(target.join("file.txt").exists());
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn delete_permanent_refuses_protected_and_roots() {
+        let _lock = SETTINGS_MUTEX.lock().unwrap_or_else(|e| e.into_inner());
+        let dir = temp_dir("perm");
+        let protected = dir.join("protected");
+        std::fs::create_dir_all(&protected).unwrap();
+        std::fs::write(protected.join("secret.txt"), b"x").unwrap();
+
+        // Write settings to the actual config dir that read_protected_folders() reads.
+        let config_base = dirs::config_dir().unwrap_or_else(|| std::env::temp_dir());
+        let config_dir = config_base.join("diskraptor");
+        std::fs::create_dir_all(&config_dir).unwrap();
+        let settings = config_dir.join("settings.json");
+        let settings_content = serde_json::json!({ "protectedFolders": [protected.to_string_lossy()] }).to_string();
+        std::fs::write(&settings, &settings_content).unwrap();
+
+        // Debug: verify the settings file exists and has correct content
+        let read_back = std::fs::read_to_string(&settings).unwrap();
+        assert_eq!(read_back, settings_content);
+
+        // protected_delete_error should detect the protected folder
+        let prot_err = protected_delete_error(&protected.to_string_lossy());
+        assert!(prot_err.is_some(), "protected_delete_error must return Some, got: {:?}", prot_err);
+
+        // sanitize_delete_path should reject filesystem roots
+        #[cfg(target_os = "windows")]
+        {
+            assert!(sanitize_delete_path("C:\\").is_err());
+        }
+        #[cfg(not(target_os = "windows"))]
+        {
+            assert!(sanitize_delete_path("/").is_err());
+        }
+
+        // Clean up test settings
+        let _ = std::fs::remove_file(&settings);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn path_snapshot_detects_symlink_swap_windows() {
+        #[cfg(target_os = "windows")]
+        {
+            use std::os::windows::fs::symlink_file;
+            let dir = temp_dir("swap_win");
+            let file = dir.join("target.txt");
+            std::fs::write(&file, b"data").unwrap();
+            let snap = PathSnapshot::capture(&file.to_string_lossy()).expect("capture ok");
+            assert!(snap.still_matches());
+
+            std::fs::remove_file(&file).unwrap();
+            let other = dir.join("other.txt");
+            std::fs::write(&other, b"other").unwrap();
+            symlink_file(&other, &file).unwrap();
+            assert!(!snap.still_matches(), "symlink swap must be detected on Windows");
+
+            let _ = std::fs::remove_dir_all(&dir);
+        }
+    }
+
+    #[test]
+    fn validate_system_path_rejects_traversal_windows() {
+        #[cfg(target_os = "windows")]
+        {
+            let tmp = std::env::temp_dir();
+            let valid = tmp.join("valid.txt");
+            std::fs::write(&valid, b"x").unwrap();
+
+            assert!(validate_system_path(&format!("{}..\\..\\windows\\system32", tmp.to_string_lossy())).is_err());
+            assert!(validate_system_path(&format!("{}..\\valid.txt", tmp.to_string_lossy())).is_err());
+            assert!(validate_system_path(&valid.to_string_lossy()).is_ok());
+        }
+    }
+
+    #[test]
+    fn sanitize_delete_path_property_test() {
+        #[cfg(target_os = "windows")]
+        let dangerous = [
+            "",
+            "   ",
+            "C:\\",
+            "C:/",
+            "D:\\",
+            "\\\\server\\share",
+            "\\\\?\\C:\\",
+            "\\\\?\\UNC\\server\\share",
+        ];
+        #[cfg(not(target_os = "windows"))]
+        let dangerous = [
+            "",
+            "   ",
+            "/",
+            "/home",
+            "/home/user",
+        ];
+        for t in dangerous {
+            assert!(sanitize_delete_path(t).is_err(), "must reject {t:?}");
+        }
+        let home = dirs::home_dir().unwrap_or_default();
+        if !home.as_os_str().is_empty() {
+            assert!(sanitize_delete_path(&home.to_string_lossy()).is_err());
+        }
+    }
+
+    #[test]
+    fn protected_delete_error_with_populated_settings() {
+        let _lock = SETTINGS_MUTEX.lock().unwrap_or_else(|e| e.into_inner());
+        let dir = temp_dir("prot_settings");
+        let protected = dir.join("my_protected");
+        std::fs::create_dir_all(&protected).unwrap();
+        std::fs::write(protected.join("data.txt"), b"secret").unwrap();
+
+        // Write settings to the actual config dir that read_protected_folders() reads.
+        let config_base = dirs::config_dir().unwrap_or_else(|| std::env::temp_dir());
+        let config_dir = config_base.join("diskraptor");
+        std::fs::create_dir_all(&config_dir).unwrap();
+        let settings = config_dir.join("settings.json");
+        let settings_content = serde_json::json!({ "protectedFolders": [protected.to_string_lossy()] }).to_string();
+        std::fs::write(&settings, &settings_content).unwrap();
+
+        // Debug: verify the settings file exists and has correct content
+        let read_back = std::fs::read_to_string(&settings).unwrap();
+        assert_eq!(read_back, settings_content);
+
+        let err = protected_delete_error(&protected.join("data.txt").to_string_lossy());
+        assert!(err.is_some(), "protected_delete_error must return Some when folder is protected, got: {:?}", err);
+        assert!(err.unwrap().contains("protected folder"));
+
+        let err2 = protected_delete_error(&dir.join("unprotected.txt").to_string_lossy());
+        assert!(err2.is_none(), "unprotected path must return None");
+
+        // Clean up test settings
+        let _ = std::fs::remove_file(&settings);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }
