@@ -476,11 +476,11 @@ mod platform {
                 .unwrap_or_else(|| root_path.into());
             let pi = *ptix.get(&parent).unwrap_or(&root_idx);
 
+            if path_is_skipped(&path_buf, &skip_dirs) {
+                continue;
+            }
             if is_dir {
                 dirs_found += 1;
-                if path_is_skipped(&path_buf, &skip_dirs) {
-                    continue;
-                }
                 let depth = child_depth(&arena, pi, root_idx);
                 let ci = alloc_directory(&mut arena, file_name.into_owned(), pi, depth);
                 link_child(&mut arena, &mut lc, pi, ci);
@@ -657,11 +657,11 @@ pub fn scan_simple(
             .map(|p| p.to_string_lossy().to_string())
             .unwrap_or_else(|| root_path.into());
         let pi = *ptix.get(&parent).unwrap_or(&root_idx);
+        if path_is_skipped(&full, &skip_dirs) {
+            continue;
+        }
         if is_dir {
             dirs_found += 1;
-            if path_is_skipped(&full, &skip_dirs) {
-                continue;
-            }
             let depth = child_depth(&arena, pi, root_idx);
             let ci = alloc_directory(&mut arena, file_name, pi, depth);
             link_child(&mut arena, &mut lc, pi, ci);
