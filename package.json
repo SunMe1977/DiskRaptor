@@ -92,6 +92,7 @@
     "i18n:sync": "node scripts/sync-locales.mjs"
   },
   "dependencies": {
+    "sharp": "^0.35.6",
     "ws": "^8.22.0"
   },
   "devDependencies": {

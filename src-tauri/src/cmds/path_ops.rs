@@ -1125,7 +1125,7 @@ mod tests {
         std::fs::write(protected.join("secret.txt"), b"x").unwrap();
 
         // Write settings to the actual config dir that read_protected_folders() reads.
-        let config_base = dirs::config_dir().unwrap_or_else(|| std::env::temp_dir());
+        let config_base = dirs::config_dir().unwrap_or_else(std::env::temp_dir);
         let config_dir = config_base.join("diskraptor");
         std::fs::create_dir_all(&config_dir).unwrap();
         let settings = config_dir.join("settings.json");
@@ -1229,7 +1229,7 @@ mod tests {
         std::fs::write(protected.join("data.txt"), b"secret").unwrap();
 
         // Write settings to the actual config dir that read_protected_folders() reads.
-        let config_base = dirs::config_dir().unwrap_or_else(|| std::env::temp_dir());
+        let config_base = dirs::config_dir().unwrap_or_else(std::env::temp_dir);
         let config_dir = config_base.join("diskraptor");
         std::fs::create_dir_all(&config_dir).unwrap();
         let settings = config_dir.join("settings.json");

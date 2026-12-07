@@ -158,24 +158,31 @@ pub enum DiskRaptorError {
     DeleteFailed(String),
 
     #[error("Scan already running")]
+    #[allow(dead_code)]
     ScanAlreadyRunning,
 
     #[error("Scan not found: {0}")]
+    #[allow(dead_code)]
     ScanNotFound(u64),
 
     #[error("Scan timeout: {0}")]
+    #[allow(dead_code)]
     ScanTimeout(String),
 
     #[error("Scan cancelled")]
+    #[allow(dead_code)]
     ScanCancelled,
 
     #[error("Scan thread failed to start")]
+    #[allow(dead_code)]
     ScanThreadStartFailed,
 
     #[error("Memory pressure: {0}")]
+    #[allow(dead_code)]
     MemoryPressure(String),
 
     #[error("File too large for operation: {0} bytes (limit: {1} bytes)")]
+    #[allow(dead_code)]
     FileTooLarge(u64, u64),
 
     #[error("Invalid input: {0}")]
@@ -197,9 +204,11 @@ pub enum DiskRaptorError {
     JWalk(#[from] jwalk::Error),
 
     #[error("Configuration error: {0}")]
+    #[allow(dead_code)]
     Config(String),
 
     #[error("Unsupported operation: {0}")]
+    #[allow(dead_code)]
     Unsupported(String),
 }
 
@@ -239,6 +248,7 @@ impl DiskRaptorError {
 }
 
 /// Convert any error to JsonResult using DiskRaptorError's user message.
+#[allow(dead_code)]
 pub trait ToJsonResult<T> {
     fn to_json_result(self) -> JsonResult;
 }
