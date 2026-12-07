@@ -1187,7 +1187,7 @@ mod tests {
     fn test_scan_symlink_handling_matches_delete() {
         #[cfg(unix)]
         {
-            use std::os::unix::fs::{symlink, symlink_dir};
+            use std::os::unix::fs::symlink;
             let dir = std::env::temp_dir().join(format!("diskraptor_symlink_scan_{}", std::process::id()));
             let _ = std::fs::remove_dir_all(&dir);
             std::fs::create_dir_all(&dir).unwrap();
@@ -1195,8 +1195,8 @@ mod tests {
             std::fs::write(dir.join("real_dir/file.txt"), b"content").unwrap();
             std::fs::write(dir.join("real_file.txt"), b"data").unwrap();
 
-            // Create symlinks
-            symlink_dir(&dir.join("real_dir"), &dir.join("link_to_dir")).unwrap();
+            // Create symlinks (symlink works for both files and directories on Unix)
+            symlink(&dir.join("real_dir"), &dir.join("link_to_dir")).unwrap();
             symlink(&dir.join("real_file.txt"), &dir.join("link_to_file")).unwrap();
 
             let root = dir.to_string_lossy().to_string();

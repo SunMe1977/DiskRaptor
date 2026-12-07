@@ -655,6 +655,7 @@ pub(crate) fn optimize_memory() -> JsonResult {
 
 // Tauri IPC API version — increment when command signatures or event shapes change.
 // Frontend checks this on startup to detect incompatible updates.
+#[allow(dead_code)]
 const TAURI_API_VERSION: &str = "2.0.0";
 
 #[tauri::command]
@@ -666,6 +667,7 @@ pub(crate) fn get_app_version() -> JsonResult {
 }
 
 #[tauri::command]
+#[allow(dead_code)]
 pub(crate) fn get_tauri_api_version() -> JsonResult {
     JsonResult::ok(serde_json::json!({
         "api_version": TAURI_API_VERSION,
@@ -1852,3 +1854,5 @@ mod tests {
         let _ = root.delete_subkey_all(&user_rel);
     }
 }
+
+
