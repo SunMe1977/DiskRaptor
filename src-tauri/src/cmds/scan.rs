@@ -8,9 +8,10 @@ use crate::scanner::tree::format_size;
 use crate::scanner::tree::{NodeType, TreeNodeArena};
 use crate::streaming::chunker::chunk_size;
 use parking_lot::Mutex;
+use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use tauri::{Emitter, Manager, State};
 use tracing::error;
 
@@ -22,8 +23,11 @@ pub(crate) fn scan_config(
     follow_symlinks: bool,
     timeout_secs: u64,
     live: LiveEntries,
+    live_cap: usize,
 ) -> (scanner::walker::ScanConfig, Arc<Mutex<Vec<String>>>) {
     let errors = Arc::new(Mutex::new(Vec::new()));
+    // Clamp live_cap to reasonable bounds: at least 1, at most 50_000
+    let live_cap = live_cap.clamp(1, 50_000);
     let cfg = scanner::walker::ScanConfig {
         root_path: path.into(),
         follow_symlinks,
@@ -31,6 +35,7 @@ pub(crate) fn scan_config(
         errors: errors.clone(),
         cancelled: Some(Arc::new(AtomicBool::new(false))),
         live_entries: live,
+        live_cap,
         ..scanner::walker::ScanConfig::default()
     };
     (cfg, errors)
@@ -118,7 +123,7 @@ fn run_watchdog(
 
     let (tx, rx) = std::sync::mpsc::channel();
     let worker = std::thread::Builder::new().name("scan-worker".into()).spawn(move || {
-        let _ = tx.send(scanner::walker::scan_directory_with_progress(config, progress));
+        let _ = tx.send(catch_unwind(AssertUnwindSafe(|| scanner::walker::scan_directory_with_progress(config, progress))));
     });
 
     let poll = Duration::from_millis(250);
@@ -165,7 +170,57 @@ fn run_watchdog(
         }
     };
     if let Ok(w) = worker { drop(w); }
-    watchdog_result
+    // Unwrap catch_unwind result: Result<Result<ScanResult>, Box<dyn Any + Send>>
+    // -> Option<Result<ScanResult>> (None if panic)
+    watchdog_result.map(|r| match r {
+        Ok(inner) => inner,
+        Err(panic) => {
+            error!(scan_id, "Scan worker panicked: {:?}", panic);
+            Err(anyhow::anyhow!("Scan worker panicked"))
+        }
+    })
+}
+
+/// Persist scan errors to a rotating daily log file for debugging.
+/// Returns the path to the log file if successful.
+fn persist_scan_errors(scan_id: u64, root_path: &str, errors: &[String], termination: scanner::walker::ScanTermination) -> Option<std::path::PathBuf> {
+    use std::fs::{self, OpenOptions};
+    use std::io::Write;
+    use std::path::PathBuf;
+
+    // Get app data directory for logs
+    let log_dir = dirs::data_local_dir()?.join("DiskRaptor").join("logs");
+    if fs::create_dir_all(&log_dir).is_err() {
+        return None;
+    }
+
+    // Rotating daily log file: scan_errors_YYYY-MM-DD.jsonl
+    let date = chrono::Local::now().format("%Y-%m-%d").to_string();
+    let log_file = log_dir.join(format!("scan_errors_{}.jsonl", date));
+
+    let timestamp = SystemTime::now().duration_since(UNIX_EPOCH).ok()?.as_secs();
+    let log_entry = serde_json::json!({
+        "timestamp": timestamp,
+        "scan_id": scan_id,
+        "root_path": root_path,
+        "termination": format!("{:?}", termination),
+        "error_count": errors.len(),
+        "errors": errors,
+    });
+
+    let mut file = OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(&log_file)
+        .ok()?;
+
+    writeln!(file, "{}", log_entry).ok()?;
+
+    // Also maintain a small "latest" symlink/copy for quick access
+    let latest_file = log_dir.join("scan_errors_latest.jsonl");
+    let _ = std::fs::copy(&log_file, &latest_file);
+
+    Some(log_file)
 }
 
 fn finalize_scan(
@@ -206,6 +261,11 @@ fn finalize_scan(
         .as_ref()
         .map(|result| result.termination)
         .unwrap_or(scanner::walker::ScanTermination::Cancelled);
+    // Persist errors to rotating log for debugging
+    let all_errors = s.scan.errors.lock().clone();
+    if !all_errors.is_empty() {
+        let _ = persist_scan_errors(scan_id, &root_path, &all_errors, termination);
+    }
     let _ = result_handle.emit("scan:complete", serde_json::json!({
         "scan_id": scan_id,
         "phase": 3,
@@ -225,12 +285,13 @@ pub(crate) fn start_scan(path: String, follow_symlinks: Option<bool>, timeout_se
     let p = path.clone();
     let fs = follow_symlinks.unwrap_or(false);
     let ts = timeout_secs.unwrap_or(scanner::activity::DEFAULT_TIMEOUT_SECS);
+    const DEFAULT_LIVE_CAP: usize = 1000;
     prepare_scan_state(&scan, scan_id, &p, live.clone());
 
     let result_handle = app.clone();
     let spawned = std::thread::Builder::new().name("scan".into()).spawn(move || {
         let _reset = ResetScanRunning { app: result_handle.clone() };
-        let (config, scan_errors) = scan_config(&p, fs, ts, live);
+        let (config, scan_errors) = scan_config(&p, fs, ts, live, DEFAULT_LIVE_CAP);
         let (progress, progress_rx) = progress_channel();
         let result = run_watchdog(config, progress, scan_id, result_handle.clone(), scan_errors.clone(), ts, p.clone(), progress_rx);
         finalize_scan(result, scan_errors, scan_id, p, result_handle);
@@ -608,7 +669,7 @@ mod tests {
     #[test]
     fn scan_timeout_default_and_disabled_contract() {
         assert_eq!(scanner::walker::ScanConfig::default().scan_timeout_secs, 120);
-        let (config, _) = scan_config("root", false, 0, LiveEntries::default());
+        let (config, _) = scan_config("root", false, 0, LiveEntries::default(), 1000);
         assert_eq!(config.scan_timeout_secs, 0);
         assert!(config.activity.timeout_message(0, "root").is_none());
     }

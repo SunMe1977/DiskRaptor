@@ -1,3 +1,5 @@
+#![allow(linker_messages)]
+
 pub mod apfs;
 pub mod browser;
 pub mod cmds;

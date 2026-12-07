@@ -3,7 +3,7 @@
 //! (`silent_command`, `run_output`, `win_powershell`, `in_mac_sandbox`) that
 //! sibling modules (smart, trash) use.
 use crate::cmds::path_ops::validate_system_path;
-use crate::JsonResult;
+use crate::{JsonResult, state::DiskRaptorError};
 #[cfg(target_os = "windows")]
 use crate::trash;
 use crate::scanner::tree::format_size;
@@ -246,10 +246,10 @@ pub(crate) async fn get_dir_stats(path: String) -> JsonResult {
     tauri::async_runtime::spawn_blocking(move || {
         let p = match validate_system_path(&path) {
             Ok(p) => p,
-            Err(e) => return JsonResult::err(e),
+            Err(e) => return JsonResult::err(e.user_message()),
         };
         if !p.is_dir() {
-            return JsonResult::err("Not a directory");
+            return JsonResult::err(DiskRaptorError::InvalidInput("Not a directory".into()).user_message());
         }
         let mut total_bytes = 0u64;
         let mut files = 0u64;
@@ -292,16 +292,14 @@ pub(crate) async fn get_dir_stats(path: String) -> JsonResult {
         }))
     })
     .await
-    .unwrap_or_else(|e| JsonResult::err(format!("Stats failed: {e}")))
+    .unwrap_or_else(|e| JsonResult::err(format!("Stats task failed: {e}")))
 }
-
-// â”€â”€ S.M.A.R.T. Tools â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
 #[tauri::command]
 pub(crate) async fn list_disks() -> JsonResult {
     // Probing \\.\PHYSICALDRIVE0..31, spawning smartctl/system_profiler or
     // invoking PowerShell takes seconds — never block the main thread.
-    tauri::async_runtime::spawn_blocking(|| {
+    tauri::async_runtime::spawn_blocking(|| -> JsonResult {
     #[cfg(target_os = "windows")]
     {
         // Native probe of \\.\PHYSICALDRIVE0..31 via DeviceIoControl â€” needs
@@ -653,11 +651,25 @@ pub(crate) fn optimize_memory() -> JsonResult {
     }))
 }
 
+// Tauri IPC API version — increment when command signatures or event shapes change.
+// Frontend checks this on startup to detect incompatible updates.
+#[allow(dead_code)]
+const TAURI_API_VERSION: &str = "2.0.0";
+
 #[tauri::command]
 pub(crate) fn get_app_version() -> JsonResult {
     JsonResult::ok(serde_json::json!({
         "version": env!("CARGO_PKG_VERSION"),
         "name": "DiskRaptor",
+    }))
+}
+
+#[tauri::command]
+#[allow(dead_code)]
+pub(crate) fn get_tauri_api_version() -> JsonResult {
+    JsonResult::ok(serde_json::json!({
+        "api_version": TAURI_API_VERSION,
+        "app_version": env!("CARGO_PKG_VERSION"),
     }))
 }
 
@@ -1840,3 +1852,5 @@ mod tests {
         let _ = root.delete_subkey_all(&user_rel);
     }
 }
+
+

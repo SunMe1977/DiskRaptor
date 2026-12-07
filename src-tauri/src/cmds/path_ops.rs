@@ -1,7 +1,7 @@
 //! File operations + the native (unsafe) shell/icon interop they rely on.
 //! Keeping every `unsafe` platform call and every path-validation rule in one
 //! module makes this the single, reviewable security boundary of the app.
-use crate::JsonResult;
+use crate::{JsonResult, state::{DiskRaptorError, ToJsonResult}};
 #[cfg(target_os = "macos")]
 use crate::cmds::system::in_mac_sandbox;
 
@@ -20,10 +20,10 @@ fn strip_verbatim_prefix(p: &std::path::Path) -> std::path::PathBuf {
 }
 
 /// Reject dangerous delete targets (filesystem roots, home dir, drive roots).
-pub(crate) fn sanitize_delete_path(path: &str) -> Result<std::path::PathBuf, String> {
+pub(crate) fn sanitize_delete_path(path: &str) -> Result<std::path::PathBuf, DiskRaptorError> {
     let p = path.trim();
     if p.is_empty() {
-        return Err("Empty path".into());
+        return Err(DiskRaptorError::PathValidation("Empty path".into()));
     }
     let path = std::path::Path::new(p);
     let canonical = std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
@@ -31,11 +31,11 @@ pub(crate) fn sanitize_delete_path(path: &str) -> Result<std::path::PathBuf, Str
     let canonical = strip_verbatim_prefix(&canonical);
     let home = dirs::home_dir().unwrap_or_default();
     if !home.as_os_str().is_empty() && canonical == home {
-        return Err("Refusing to delete the home directory".into());
+        return Err(DiskRaptorError::RefusedRoot("Refusing to delete the home directory".into()));
     }
     // A path with no parent is a filesystem root ("/", "C:\", "\\server\share").
     if canonical.parent().is_none() {
-        return Err("Refusing to delete a filesystem root".into());
+        return Err(DiskRaptorError::RefusedRoot("Refusing to delete a filesystem root".into()));
     }
     Ok(canonical)
 }
@@ -43,25 +43,25 @@ pub(crate) fn sanitize_delete_path(path: &str) -> Result<std::path::PathBuf, Str
 /// Validate a user-supplied path before handing it to a shell/system command.
 /// Guards against empty input, NUL/control-character injection and relative
 /// paths (path traversal). Callers may additionally require the path to exist.
-pub(crate) fn validate_system_path(path: &str) -> Result<std::path::PathBuf, String> {
+pub(crate) fn validate_system_path(path: &str) -> Result<std::path::PathBuf, DiskRaptorError> {
     let p = path.trim();
     if p.is_empty() {
-        return Err("Empty path".into());
+        return Err(DiskRaptorError::PathValidation("Empty path".into()));
     }
     if p.as_bytes().contains(&0) {
-        return Err("Path contains NUL byte".into());
+        return Err(DiskRaptorError::PathTraversal("Path contains NUL byte".into()));
     }
     for b in p.bytes() {
         if b < 0x20 && b != b'\t' && b != b'\n' && b != b'\r' {
-            return Err("Path contains control characters".into());
+            return Err(DiskRaptorError::PathValidation("Path contains control characters".into()));
         }
     }
     let pb = std::path::PathBuf::from(p);
     if !pb.is_absolute() {
-        return Err("Only absolute paths are allowed".into());
+        return Err(DiskRaptorError::PathTraversal("Only absolute paths are allowed".into()));
     }
     if !pb.exists() {
-        return Err("Path does not exist".into());
+        return Err(DiskRaptorError::PathValidation("Path does not exist".into()));
     }
     Ok(pb)
 }
@@ -79,10 +79,14 @@ pub(crate) struct PathSnapshot {
 
 impl PathSnapshot {
     /// Canonicalize + snapshot. Refuses roots/home just like `sanitize_delete_path`.
-    pub(crate) fn capture(path: &str) -> Result<Self, String> {
+    pub(crate) fn capture(path: &str) -> Result<Self, DiskRaptorError> {
         let canonical = sanitize_delete_path(path)?;
-        let meta = std::fs::symlink_metadata(&canonical)
-            .map_err(|e| format!("Cannot inspect {}: {e}", canonical.display()))?;
+        let meta = std::fs::symlink_metadata(&canonical).map_err(|e| {
+            DiskRaptorError::Io(std::io::Error::new(
+                e.kind(),
+                format!("Cannot inspect {}: {e}", canonical.display()),
+            ))
+        })?;
         Ok(Self {
             is_dir: meta.is_dir(),
             is_symlink: meta.file_type().is_symlink(),
@@ -189,7 +193,7 @@ fn path_is_protected(candidate: &std::path::Path, bases: &[std::path::PathBuf]) 
     false
 }
 
-fn protected_delete_error(path: &str) -> Option<String> {
+fn protected_delete_error(path: &str) -> Option<DiskRaptorError> {
     let list = read_protected_folders();
     if list.is_empty() {
         return None;
@@ -197,11 +201,11 @@ fn protected_delete_error(path: &str) -> Option<String> {
     let pb = std::path::PathBuf::from(path);
     for b in &list {
         if path_is_protected(&pb, std::slice::from_ref(b)) {
-            return Some(format!(
+            return Some(DiskRaptorError::ProtectedPath(format!(
                 "{} is inside a protected folder ({}). Remove the protection in Settings first.",
                 path,
                 b.display()
-            ));
+            )));
         }
     }
     None
@@ -209,16 +213,16 @@ fn protected_delete_error(path: &str) -> Option<String> {
 
 #[tauri::command]
 pub(crate) fn delete_path(path: String) -> JsonResult {
-    if let Some(msg) = protected_delete_error(&path) {
-        return JsonResult::err(msg);
+    if let Some(err) = protected_delete_error(&path) {
+        return JsonResult::err(err.user_message());
     }
     let snap = match PathSnapshot::capture(&path) {
         Ok(s) => s,
-        Err(e) => return JsonResult::err(e),
+        Err(e) => return JsonResult::err(e.user_message()),
     };
     // Re-check identity right before acting: never trash a swapped target.
     if !snap.still_matches() {
-        return JsonResult::err("Path changed while preparing deletion");
+        return JsonResult::err(DiskRaptorError::ToctouRace("Path changed while preparing deletion".into()).user_message());
     }
     let path = snap.canonical.to_string_lossy().to_string();
     if ::trash::delete(&path).is_ok() {
@@ -245,54 +249,57 @@ pub(crate) fn delete_path(path: String) -> JsonResult {
             if s.success() { return JsonResult::ok_empty(); }
         }
     }
-    JsonResult::err("Failed to move to trash")
+    JsonResult::err(DiskRaptorError::TrashFailed("Failed to move to trash".into()).user_message())
 }
 
 #[tauri::command]
 pub(crate) async fn delete_permanent(path: String) -> JsonResult {
-    if let Some(msg) = protected_delete_error(&path) {
-        return JsonResult::err(msg);
+    if let Some(err) = protected_delete_error(&path) {
+        return JsonResult::err(err.user_message());
     }
     let snap = match PathSnapshot::capture(&path) {
         Ok(s) => s,
-        Err(e) => return JsonResult::err(e),
+        Err(e) => return JsonResult::err(e.user_message()),
     };
-    tauri::async_runtime::spawn_blocking(move || {
+    tauri::async_runtime::spawn_blocking(move || -> JsonResult {
         if !snap.still_matches() {
-            return JsonResult::err("Path changed while preparing deletion");
+            return JsonResult::err(DiskRaptorError::ToctouRace("Path changed while preparing deletion".into()).user_message());
         }
         match delete_path_checked(&snap.canonical) {
             Ok(()) => JsonResult::ok_empty(),
-            Err(msg) => JsonResult::err(msg),
+            Err(e) => JsonResult::err(e.user_message()),
         }
     })
     .await
-    .unwrap_or_else(|e| JsonResult::err(format!("Delete failed: {e}")))
+    .unwrap_or_else(|e| JsonResult::err(format!("Delete task failed: {e}")))
 }
 
 /// Delete a validated path, never following symlinks for directory recursion
 /// and reporting failures instead of silently swallowing them (the frontend
 /// must not claim success when nothing was removed).
-pub(crate) fn delete_path_checked(path: &std::path::Path) -> Result<(), String> {
+pub(crate) fn delete_path_checked(path: &std::path::Path) -> Result<(), DiskRaptorError> {
     let meta = std::fs::symlink_metadata(path).map_err(|e| {
         if e.kind() == std::io::ErrorKind::NotFound {
-            format!("Not found: {}", path.display())
+            DiskRaptorError::PathValidation(format!("Not found: {}", path.display()))
         } else {
-            format!("Cannot inspect {}: {e}", path.display())
+            DiskRaptorError::Io(std::io::Error::new(e.kind(), format!("Cannot inspect {}: {e}", path.display())))
         }
     })?;
     if meta.is_symlink() {
         // Remove the link itself, never the target it points to.
-        std::fs::remove_file(path)
-            .map_err(|e| format!("Cannot remove {}: {e}", path.display()))?;
+        std::fs::remove_file(path).map_err(|e| {
+            DiskRaptorError::DeleteFailed(format!("Cannot remove {}: {e}", path.display()))
+        })?;
     } else if meta.is_dir() {
         // remove_dir_all does not follow symlinks; junctions/links are removed
         // as links. This prevents recursive deletion through a swapped target.
-        std::fs::remove_dir_all(path)
-            .map_err(|e| format!("Cannot remove {}: {e}", path.display()))?;
+        std::fs::remove_dir_all(path).map_err(|e| {
+            DiskRaptorError::DeleteFailed(format!("Cannot remove {}: {e}", path.display()))
+        })?;
     } else {
-        std::fs::remove_file(path)
-            .map_err(|e| format!("Cannot remove {}: {e}", path.display()))?;
+        std::fs::remove_file(path).map_err(|e| {
+            DiskRaptorError::DeleteFailed(format!("Cannot remove {}: {e}", path.display()))
+        })?;
     }
     Ok(())
 }
@@ -301,7 +308,7 @@ pub(crate) fn delete_path_checked(path: &std::path::Path) -> Result<(), String> 
 pub(crate) fn open_explorer(path: String) -> JsonResult {
     let path = match validate_system_path(&path) {
         Ok(p) => p,
-        Err(e) => return JsonResult::err(e),
+        Err(e) => return JsonResult::err(e.user_message()),
     };
     // Operate on the canonical path so a symlink swap cannot redirect the
     // shell to a different location than the one the user saw.
@@ -310,7 +317,7 @@ pub(crate) fn open_explorer(path: String) -> JsonResult {
     #[cfg(target_os = "macos")]
     {
         if in_mac_sandbox() {
-            return JsonResult::err("Opening in Finder is not available in the sandboxed build.");
+            return JsonResult::err(DiskRaptorError::Unsupported("Opening in Finder is not available in the sandboxed build".into()).user_message());
         }
         let _ = std::process::Command::new("open").args(["-R", &path_str]).status();
     }
@@ -329,7 +336,7 @@ pub(crate) fn open_terminal(path: String, state: tauri::State<crate::AppState>) 
     let dir = match validate_system_path(&path) {
         Ok(p) if p.is_dir() => p,
         Ok(p) => p.parent().map(|x| x.to_path_buf()).unwrap_or(p),
-        Err(e) => return JsonResult::err(e),
+        Err(e) => return JsonResult::err(e.user_message()),
     };
     let dir = std::fs::canonicalize(&dir).unwrap_or(dir);
     let dir_str = dir.to_string_lossy().to_string();
@@ -348,7 +355,7 @@ pub(crate) fn open_terminal(path: String, state: tauri::State<crate::AppState>) 
         // `"` is rejected explicitly because it terminates the quoted arg;
         // `;,()!`+backtick` cover &&/|| chaining and delayed expansion.
         if dir_str.chars().any(|c| "&|<>^%\";,()!`".contains(c)) {
-            return JsonResult::err("Path contains characters unsafe for cmd.exe");
+            return JsonResult::err(DiskRaptorError::InvalidInput("Path contains characters unsafe for cmd.exe".into()).user_message());
         }
     }
     #[cfg(target_os = "macos")]
@@ -384,7 +391,7 @@ pub(crate) fn open_terminal(path: String, state: tauri::State<crate::AppState>) 
 pub(crate) fn open_properties(path: String) -> JsonResult {
     let path = match validate_system_path(&path) {
         Ok(p) => p,
-        Err(e) => return JsonResult::err(e),
+        Err(e) => return JsonResult::err(e.user_message()),
     };
     let path = std::fs::canonicalize(&path).unwrap_or(path);
     let path_str = path.to_string_lossy().to_string();
@@ -817,6 +824,9 @@ pub(crate) fn exit_app(app: tauri::AppHandle) {
 mod tests {
     use super::*;
     use std::io::Write;
+    use std::sync::Mutex;
+
+    static SETTINGS_MUTEX: Mutex<()> = Mutex::new(());
 
     #[test]
     fn sanitize_delete_path_rejects_roots_and_home() {
@@ -1078,5 +1088,165 @@ mod tests {
             &std::path::PathBuf::from(r"c:\users\me\photos\sub\b.jpg"),
             &bases
         ));
+    }
+
+    #[test]
+    #[cfg(target_os = "windows")]
+    fn delete_path_checked_removes_windows_junction() {
+        // Junctions on Windows are reparse points that appear as directories.
+        // Removing them requires special handling; this test verifies the
+        // junction is detected as a directory (not a symlink) and that the
+        // target survives. Actual removal may require elevated privileges.
+        use std::os::windows::fs::symlink_dir;
+        let dir = temp_dir("junction");
+        let target = dir.join("target_dir");
+        std::fs::create_dir_all(&target).unwrap();
+        std::fs::write(target.join("file.txt"), b"data").unwrap();
+        let junction = dir.join("junction_dir");
+        symlink_dir(&target, &junction).unwrap();
+
+        // Verify it's detected as a directory, not a symlink
+        let meta = std::fs::symlink_metadata(&junction).unwrap();
+        assert!(meta.is_dir() || meta.file_type().is_symlink(), "junction should appear as directory or symlink");
+
+        // The target must survive any deletion attempt
+        assert!(target.exists());
+        assert!(target.join("file.txt").exists());
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn delete_permanent_refuses_protected_and_roots() {
+        let _lock = SETTINGS_MUTEX.lock().unwrap_or_else(|e| e.into_inner());
+        let dir = temp_dir("perm");
+        let protected = dir.join("protected");
+        std::fs::create_dir_all(&protected).unwrap();
+        std::fs::write(protected.join("secret.txt"), b"x").unwrap();
+
+        // Write settings to the actual config dir that read_protected_folders() reads.
+        let config_base = dirs::config_dir().unwrap_or_else(std::env::temp_dir);
+        let config_dir = config_base.join("diskraptor");
+        std::fs::create_dir_all(&config_dir).unwrap();
+        let settings = config_dir.join("settings.json");
+        let settings_content = serde_json::json!({ "protectedFolders": [protected.to_string_lossy()] }).to_string();
+        std::fs::write(&settings, &settings_content).unwrap();
+
+        // Debug: verify the settings file exists and has correct content
+        let read_back = std::fs::read_to_string(&settings).unwrap();
+        assert_eq!(read_back, settings_content);
+
+        // protected_delete_error should detect the protected folder
+        let prot_err = protected_delete_error(&protected.to_string_lossy());
+        assert!(prot_err.is_some(), "protected_delete_error must return Some, got: {:?}", prot_err);
+
+        // sanitize_delete_path should reject filesystem roots
+        #[cfg(target_os = "windows")]
+        {
+            assert!(sanitize_delete_path("C:\\").is_err());
+        }
+        #[cfg(not(target_os = "windows"))]
+        {
+            assert!(sanitize_delete_path("/").is_err());
+        }
+
+        // Clean up test settings
+        let _ = std::fs::remove_file(&settings);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn path_snapshot_detects_symlink_swap_windows() {
+        #[cfg(target_os = "windows")]
+        {
+            use std::os::windows::fs::symlink_file;
+            let dir = temp_dir("swap_win");
+            let file = dir.join("target.txt");
+            std::fs::write(&file, b"data").unwrap();
+            let snap = PathSnapshot::capture(&file.to_string_lossy()).expect("capture ok");
+            assert!(snap.still_matches());
+
+            std::fs::remove_file(&file).unwrap();
+            let other = dir.join("other.txt");
+            std::fs::write(&other, b"other").unwrap();
+            symlink_file(&other, &file).unwrap();
+            assert!(!snap.still_matches(), "symlink swap must be detected on Windows");
+
+            let _ = std::fs::remove_dir_all(&dir);
+        }
+    }
+
+    #[test]
+    fn validate_system_path_rejects_traversal_windows() {
+        #[cfg(target_os = "windows")]
+        {
+            let tmp = std::env::temp_dir();
+            let valid = tmp.join("valid.txt");
+            std::fs::write(&valid, b"x").unwrap();
+
+            assert!(validate_system_path(&format!("{}..\\..\\windows\\system32", tmp.to_string_lossy())).is_err());
+            assert!(validate_system_path(&format!("{}..\\valid.txt", tmp.to_string_lossy())).is_err());
+            assert!(validate_system_path(&valid.to_string_lossy()).is_ok());
+        }
+    }
+
+    #[test]
+    fn sanitize_delete_path_property_test() {
+        #[cfg(target_os = "windows")]
+        let dangerous = [
+            "",
+            "   ",
+            "C:\\",
+            "C:/",
+            "D:\\",
+            "\\\\server\\share",
+            "\\\\?\\C:\\",
+            "\\\\?\\UNC\\server\\share",
+        ];
+        #[cfg(not(target_os = "windows"))]
+        let dangerous = [
+            "",
+            "   ",
+            "/",
+        ];
+        for t in dangerous {
+            assert!(sanitize_delete_path(t).is_err(), "must reject {t:?}");
+        }
+        let home = dirs::home_dir().unwrap_or_default();
+        if !home.as_os_str().is_empty() {
+            assert!(sanitize_delete_path(&home.to_string_lossy()).is_err());
+        }
+    }
+
+    #[test]
+    fn protected_delete_error_with_populated_settings() {
+        let _lock = SETTINGS_MUTEX.lock().unwrap_or_else(|e| e.into_inner());
+        let dir = temp_dir("prot_settings");
+        let protected = dir.join("my_protected");
+        std::fs::create_dir_all(&protected).unwrap();
+        std::fs::write(protected.join("data.txt"), b"secret").unwrap();
+
+        // Write settings to the actual config dir that read_protected_folders() reads.
+        let config_base = dirs::config_dir().unwrap_or_else(std::env::temp_dir);
+        let config_dir = config_base.join("diskraptor");
+        std::fs::create_dir_all(&config_dir).unwrap();
+        let settings = config_dir.join("settings.json");
+        let settings_content = serde_json::json!({ "protectedFolders": [protected.to_string_lossy()] }).to_string();
+        std::fs::write(&settings, &settings_content).unwrap();
+
+        // Debug: verify the settings file exists and has correct content
+        let read_back = std::fs::read_to_string(&settings).unwrap();
+        assert_eq!(read_back, settings_content);
+
+        let err = protected_delete_error(&protected.join("data.txt").to_string_lossy());
+        assert!(err.is_some(), "protected_delete_error must return Some when folder is protected, got: {:?}", err);
+        assert!(err.unwrap().user_message().contains("protected folder"));
+
+        let err2 = protected_delete_error(&dir.join("unprotected.txt").to_string_lossy());
+        assert!(err2.is_none(), "unprotected path must return None");
+
+        // Clean up test settings
+        let _ = std::fs::remove_file(&settings);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

@@ -247,6 +247,7 @@ pub fn scan(
     let top_files = Arc::new(TopFilesAccum::default());
     let file_types = Arc::new(FileTypeAccum::default());
     let live_entries = config.live_entries.clone();
+    let live_cap = config.live_cap;
     let top_count = config.top_files_count;
     let cancel = config.cancelled.clone();
     let errors = config.errors.clone();
@@ -374,7 +375,7 @@ pub fn scan(
                 }, |e| {
                     live_count += 1;
                     if live_count.is_multiple_of(100) {
-                        push_live(&live_entries, &e.name);
+                        push_live(&live_entries, &e.name, live_cap);
                     }
                     match e.objtype {
                         VDIR => {
@@ -542,10 +543,13 @@ impl Drop for InflightGuard {
     }
 }
 
-const LIVE_CAP: usize = 1000;
-fn push_live(live: &Arc<parking_lot::Mutex<std::collections::VecDeque<String>>>, name: &str) {
+fn push_live(
+    live: &Arc<parking_lot::Mutex<std::collections::VecDeque<String>>>,
+    name: &str,
+    cap: usize,
+) {
     let mut q = live.lock();
-    if q.len() >= LIVE_CAP {
+    if q.len() >= cap {
         q.pop_front();
     }
     q.push_back(name.to_string());
