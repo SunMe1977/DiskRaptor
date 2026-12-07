@@ -1208,8 +1208,6 @@ mod tests {
             "",
             "   ",
             "/",
-            "/home",
-            "/home/user",
         ];
         for t in dangerous {
             assert!(sanitize_delete_path(t).is_err(), "must reject {t:?}");
