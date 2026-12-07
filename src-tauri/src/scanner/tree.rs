@@ -169,6 +169,18 @@ pub fn available_memory_bytes() -> u64 {
     guard.1
 }
 
+/// Check if the system is under memory pressure.
+/// Returns true if available memory is below the threshold (default 512 MB).
+pub fn check_memory_pressure(threshold_mb: u64) -> anyhow::Result<()> {
+    let avail = available_memory_bytes();
+    let threshold = threshold_mb * 1024 * 1024;
+    if avail < threshold {
+        anyhow::bail!("Memory pressure: only {} MB available, need at least {} MB", avail / 1024 / 1024, threshold_mb)
+    } else {
+        Ok(())
+    }
+}
+
 /// Try to estimate the initial number of nodes to reserve.
 ///
 /// The old heuristic reserved up to 20M nodes (~1.6 GB) purely from how much

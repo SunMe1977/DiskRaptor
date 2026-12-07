@@ -948,6 +948,7 @@ dependencies = [
  "tauri-plugin-autostart",
  "tauri-plugin-dialog",
  "tauri-plugin-log",
+ "thiserror 1.0.69",
  "tokio",
  "tokio-tungstenite",
  "tracing",

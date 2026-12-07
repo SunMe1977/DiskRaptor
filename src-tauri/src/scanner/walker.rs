@@ -9,6 +9,39 @@ use std::sync::Arc;
 use std::time::Instant;
 use tracing::{warn, error};
 
+/// Validate scan root path to prevent path traversal and ensure safety.
+fn validate_scan_root(root: &str) -> Result<()> {
+    let p = root.trim();
+    if p.is_empty() {
+        anyhow::bail!("Empty scan root");
+    }
+    if p.as_bytes().contains(&0) {
+        anyhow::bail!("Scan root contains NUL byte");
+    }
+    for b in p.bytes() {
+        if b < 0x20 && b != b'\t' && b != b'\n' && b != b'\r' {
+            anyhow::bail!("Scan root contains control characters");
+        }
+    }
+    let path = Path::new(p);
+    if !path.is_absolute() {
+        anyhow::bail!("Scan root must be an absolute path");
+    }
+    if !path.exists() {
+        anyhow::bail!("Scan root does not exist: {}", path.display());
+    }
+    // Check for path traversal attempts
+    if p.contains("..") {
+        anyhow::bail!("Path traversal attempt detected in scan root");
+    }
+    // On Windows, reject UNC paths that might be network shares we shouldn't scan
+    #[cfg(target_os = "windows")]
+    if p.starts_with(r"\\") {
+        anyhow::bail!("UNC paths not supported for scanning");
+    }
+    Ok(())
+}
+
 pub type ScanProgressCallback = Box<dyn Fn(u64, u64, u64, &str) + Send + Sync>;
 
 pub struct ScanConfig {
@@ -360,6 +393,9 @@ mod platform {
         progress: &ScanProgressCallback,
         root_path: &str,
     ) -> Result<ScanResult> {
+        validate_scan_root(root_path)?; // Validate before starting
+        // Check for memory pressure before starting large scans
+        crate::scanner::tree::check_memory_pressure(512)?;
         let start = Instant::now();
         let skip_dirs = Arc::new(config.skip_dirs.clone());
         let top_files = Arc::new(TopFilesAccum::default());
@@ -543,6 +579,9 @@ pub fn scan_simple(
     root_path: &str,
 ) -> Result<ScanResult> {
     use walkdir::WalkDir;
+    validate_scan_root(root_path)?; // Validate before starting
+    // Check for memory pressure before starting large scans
+    crate::scanner::tree::check_memory_pressure(512)?;
     let start = Instant::now();
     let skip_dirs = Arc::new(config.skip_dirs.clone());
     let top_files = Arc::new(TopFilesAccum::default());
