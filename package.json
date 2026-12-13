@@ -1,6 +1,6 @@
 {
   "name": "diskraptor",
-  "version": "1.0.59",
+  "version": "1.0.60",
   "private": true,
   "description": "Ultra-fast disk space analyzer",
   "engines": {
@@ -16,6 +16,8 @@
     "test:scanner": "cd src-tauri && cargo run --features ffi --example scanner_test -- /tmp",
     "test:lint": "eslint frontend frontend/app-modules frontend/galaxyview frontend/i18n tests scripts",
     "test:syntax": "node tests/check_syntax.mjs",
+    "test:format": "node tests/test_format_unit.mjs",
+    "check": "npm run test:syntax && npm run test:lint && npm run test:format && npm run version:check && npm run test:i18n-audit",
     "test": "node tests/run_tests.mjs",
     "test:quick": "node tests/run_tests.mjs --quick --parallel 3",
     "test:build": "npm run build:frontend && node scripts/build-test-server.mjs",
