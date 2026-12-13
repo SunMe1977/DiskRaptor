@@ -11,6 +11,14 @@
 window.app.initTheme = async function (getSetting, setSetting) {
     // ── Theme toggle ───────────────────────────────────────
     const btnTheme = document.getElementById("btn-theme");
+    // Single place that reflects the applied theme on the toggle button:
+    // icon, tooltip, and aria-pressed (pressed = light theme is active) so
+    // assistive tech announces the current state, not just the action.
+    function reflectThemeOnToggle(isLight) {
+      btnTheme.textContent = isLight ? "\u2600" : "\u263E";
+      btnTheme.title = isLight ? "Switch to dark mode" : "Switch to light mode";
+      btnTheme.setAttribute("aria-pressed", isLight ? "true" : "false");
+    }
     // Fresh installs default to dark mode (settings fall back to "dark").
     getSetting("theme", "dark").then(function (savedTheme) {
       if (savedTheme === undefined || savedTheme === null) savedTheme = "dark";
@@ -22,19 +30,15 @@ window.app.initTheme = async function (getSetting, setSetting) {
       }
       if (isLight) {
         document.body.classList.add("light-theme");
-        btnTheme.textContent = "\u2600";
-        btnTheme.title = "Switch to dark mode";
       } else {
         document.body.classList.remove("light-theme");
-        btnTheme.textContent = "\u263E";
-        btnTheme.title = "Switch to light mode";
       }
+      reflectThemeOnToggle(isLight);
     });
     btnTheme.addEventListener("click", function () {
       const isLight = document.body.classList.toggle("light-theme");
       setSetting("theme", isLight ? "light" : "dark");
-      btnTheme.textContent = isLight ? "\u2600" : "\u263E";
-      btnTheme.title = isLight ? "Switch to dark mode" : "Switch to light mode";
+      reflectThemeOnToggle(isLight);
     });
 
     getSetting("language", "auto").then(function (savedLang) {

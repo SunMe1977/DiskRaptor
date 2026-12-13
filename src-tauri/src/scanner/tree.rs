@@ -197,15 +197,22 @@ fn estimate_node_capacity(_root_path: &str) -> usize {
 /// Format bytes to a human-readable string.
 #[inline]
 pub fn format_size(bytes: u64) -> String {
-    const UNITS: &[&str] = &["B", "KB", "MB", "GB", "TB", "PB"];
+    const UNITS: &[&str] = &["B", "KB", "MB", "GB", "TB", "PB", "EB"];
     if bytes == 0 {
         return "0 B".into();
     }
     let bytes_f = bytes as f64;
     // Binary units: use log2 so the unit index matches powers of 1024.
-    let unit_idx = (bytes_f.log2() / 10.0).floor() as usize;
-    let unit_idx = unit_idx.min(UNITS.len() - 1);
-    let value = bytes_f / (1024u64.pow(unit_idx as u32) as f64);
+    let mut unit_idx = (bytes_f.log2() / 10.0).floor() as usize;
+    unit_idx = unit_idx.min(UNITS.len() - 1);
+    let mut value = bytes_f / (1024u64.pow(unit_idx as u32) as f64);
+    // 1048575 B is 1023.999... KB, which "{:.2}" renders as the bogus
+    // "1024.00 KB". Promote values that would round up to the next unit
+    // (mirrors the JS fmtSize in frontend/format.js).
+    if unit_idx > 0 && unit_idx < UNITS.len() - 1 && value >= 1023.995 {
+        unit_idx += 1;
+        value = bytes_f / (1024u64.pow(unit_idx as u32) as f64);
+    }
     if unit_idx == 0 {
         format!("{} {}", bytes, UNITS[unit_idx])
     } else {
@@ -433,6 +440,19 @@ mod tests {
     #[test]
     fn test_format_size_mb() {
         assert_eq!(format_size(5 * 1024 * 1024), "5.00 MB");
+    }
+
+    #[test]
+    fn test_format_size_promotes_rounding_overflow() {
+        // Just under 1 MiB must not render as "1024.00 KB".
+        assert_eq!(format_size(1024 * 1024 - 1), "1.00 MB");
+        assert_eq!(format_size(1024 * 1024), "1.00 MB");
+    }
+
+    #[test]
+    fn test_format_size_eb_and_max() {
+        assert_eq!(format_size(1u64 << 60), "1.00 EB");
+        assert_eq!(format_size(u64::MAX), "16.00 EB");
     }
 
     #[test]

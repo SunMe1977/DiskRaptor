@@ -55,10 +55,10 @@ window.app.initTools = function (refs) {
       if (!overlay) return function () {};
       const first = overlay.querySelector("button, input, select, [tabindex]");
       if (first && typeof first.focus === "function") {
-        try { first.focus(); } catch (_) {}
+        try { first.focus(); } catch (_) { /* focus is best-effort */ }
       } else if (typeof overlay.focus === "function") {
         if (!overlay.hasAttribute("tabindex")) overlay.setAttribute("tabindex", "-1");
-        try { overlay.focus(); } catch (_) {}
+        try { overlay.focus(); } catch (_) { /* focus is best-effort */ }
       }
       function onKey(e) {
         if (!document.contains(overlay)) {
@@ -1077,7 +1077,7 @@ function openMemoryOptimizer() {
     optBtn.addEventListener("click", async function () {
       optBtn.disabled = true;
       statusEl.textContent = t("mem.optimizing");
-      if (typeof gc === "function") { try { gc(); } catch (_) {} }
+      if (typeof globalThis.gc === "function") { try { globalThis.gc(); } catch (_) { /* GC hint only exists with --expose-gc */ } }
       try {
         const res = await window.__TAURI__.invoke("optimize_memory");
         const data = res && res.data ? res.data : res;

@@ -202,6 +202,10 @@ binary built by `npm run test:build`. The tree test below uses the test binary
 and runs against the real frontend.
 
 ```bash
+# Fast pre-flight, no app binary needed: JS syntax + lint + format.js unit
+# tests + version consistency + i18n audits
+npm run check
+
 # Rust unit tests (scanner tree, chunking, file accumulators)
 cd src-tauri && cargo test
 
@@ -212,7 +216,7 @@ for f in frontend/*.js; do node --check "$f"; done
 npm run test:build
 
 # Run the tree test against the real frontend without closing other app windows
-DISKRAPTOR_NO_KILL=1 DISKraptor_NO_INJECT=1 \
+DISKRAPTOR_NO_KILL=1 DISKRAPTOR_NO_INJECT=1 \
   DISKRAPTOR_BIN=src-tauri/target/debug/diskraptor \
   node tests/test_tree_ui.mjs /path/to/scan
 ```

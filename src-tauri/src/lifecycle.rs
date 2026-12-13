@@ -2,10 +2,34 @@
 use tauri::{AppHandle, Emitter, Manager};
 use tracing::info;
 
+/// Legacy mixed-case spelling of a test-server env var (`DISKraptor_*`).
+/// Environment variables are case-sensitive on Linux/macOS, so a user who
+/// naturally types the canonical `DISKRAPTOR_*` name must be honored too.
+/// Canonical names win; the legacy spelling is kept for existing scripts.
+fn legacy_test_env_name(canonical: &str) -> String {
+    canonical.replacen("DISKRAPTOR_", "DISKraptor_", 1)
+}
+
+fn test_server_env_var(canonical: &str) -> Option<String> {
+    if let Ok(v) = std::env::var(canonical) {
+        return Some(v);
+    }
+    let legacy = legacy_test_env_name(canonical);
+    if legacy != canonical {
+        std::env::var(&legacy).ok()
+    } else {
+        None
+    }
+}
+
+fn test_server_env_is_set(canonical: &str) -> bool {
+    test_server_env_var(canonical).is_some()
+}
+
 /// Single-instance enforcement (Windows).
 #[cfg(target_os = "windows")]
 pub fn is_second_instance() -> bool {
-    let testing = std::env::var("DISKraptor_CDP_PORT").is_ok();
+    let testing = test_server_env_is_set("DISKRAPTOR_CDP_PORT");
     let elevated_relaunch = std::env::args().any(|a| a == "--smart-scan");
     if testing || elevated_relaunch {
         return false;
@@ -70,10 +94,10 @@ pub fn setup_autostart(_app: &AppHandle) {}
 
 #[cfg(feature = "test-server")]
 pub fn setup_test_server(app: &AppHandle) {
-    let port: u16 = std::env::var("DISKraptor_CDP_PORT")
-        .ok().and_then(|s| s.parse().ok()).unwrap_or(0);
+    let port: u16 = test_server_env_var("DISKRAPTOR_CDP_PORT")
+        .and_then(|s| s.parse().ok()).unwrap_or(0);
     if port > 0 {
-        let no_inject = std::env::var("DISKraptor_NO_INJECT").is_ok();
+        let no_inject = test_server_env_is_set("DISKRAPTOR_NO_INJECT");
         if let Some(w) = app.get_webview_window("main") {
             if !no_inject {
                 let inject_dom = r#"function _cdpI(){
@@ -157,7 +181,7 @@ pub fn setup_low_disk_monitor(app: &AppHandle) {
     let handle = app.clone();
     std::thread::spawn(move || loop {
         std::thread::sleep(std::time::Duration::from_secs(
-            if std::env::var("DISKraptor_CDP_PORT").is_ok() { 3600 } else { 10 },
+            if test_server_env_is_set("DISKRAPTOR_CDP_PORT") { 3600 } else { 10 },
         ));
         let Ok(disks) = sysinfo::Disks::new_with_refreshed_list() else {
             continue;
@@ -183,4 +207,35 @@ pub fn setup_low_disk_monitor(app: &AppHandle) {
         std::thread::sleep(std::time::Duration::from_secs(30 * 60));
     });
     info!("Low disk space monitor started");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn legacy_name_derivation() {
+        assert_eq!(
+            legacy_test_env_name("DISKRAPTOR_CDP_PORT"),
+            "DISKraptor_CDP_PORT"
+        );
+        assert_eq!(
+            legacy_test_env_name("DISKRAPTOR_NO_INJECT"),
+            "DISKraptor_NO_INJECT"
+        );
+        // Non-test-server vars are untouched.
+        assert_eq!(legacy_test_env_name("HOME"), "HOME");
+    }
+
+    #[test]
+    fn canonical_name_is_read_when_set() {
+        // Unique names so parallel tests cannot interfere.
+        std::env::set_var("DISKRAPTOR_TEST_ENV_PROBE", "canonical");
+        assert_eq!(
+            test_server_env_var("DISKRAPTOR_TEST_ENV_PROBE").as_deref(),
+            Some("canonical")
+        );
+        std::env::remove_var("DISKRAPTOR_TEST_ENV_PROBE");
+        assert!(test_server_env_var("DISKRAPTOR_TEST_ENV_PROBE").is_none());
+    }
 }

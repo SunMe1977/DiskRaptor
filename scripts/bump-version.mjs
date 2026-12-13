@@ -77,7 +77,7 @@ updateText("installer/nsis/DiskRaptor-silent.nsi", /(!define PRODUCT_VERSION ")[
 // 7. Refresh Cargo.lock dependencies
 console.log("Running cargo update -p diskraptor...");
 try {
-  execSync("cargo update -p diskraptor", { cwd: ROOT, stdio: "inherit" });
+  execSync("cargo update -p diskraptor", { cwd: path.join(ROOT, "src-tauri"), stdio: "inherit" });
 } catch {
   console.warn("WARNING: cargo update failed (is Rust installed?). Cargo.lock may need manual update.");
 }

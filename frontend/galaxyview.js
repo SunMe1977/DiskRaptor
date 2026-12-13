@@ -1133,13 +1133,13 @@ _getVisibleObjects() {
 
       const burstColor = Array.isArray(obj.color) ? obj.color : [0.5, 0.8, 1];
       if (this.effects && typeof this.effects.particleBurst === "function") {
-        try { this.effects.particleBurst(obj.position, burstColor, 90); } catch (_) {}
+        try { this.effects.particleBurst(obj.position, burstColor, 90); } catch (_) { /* cosmetic effect only */ }
       }
 
       const folderPath = this._contextObjPath(obj);
       const folderName = obj.name || folderPath.split(/[/\\]/).pop() || "";
       const toast = function (msg, type) {
-        if (window.showToast) { try { window.showToast(msg, type || "info"); } catch (_) {} }
+        if (window.showToast) { try { window.showToast(msg, type || "info"); } catch (_) { /* toast is advisory */ } }
       };
 
       function unwrap(res) {
@@ -1261,7 +1261,7 @@ _getVisibleObjects() {
         }
         for (const k of kids) {
           self.objects.push(k);
-          try { self.spatialIndex.insert(k); } catch (_) {}
+          try { self.spatialIndex.insert(k); } catch (_) { /* a bad node must not abort the explode */ }
           self._exploding.push(k);
         }
         obj._explodedChildren = kids;
@@ -1317,7 +1317,7 @@ _getVisibleObjects() {
         for (const o of this.objects) {
           if (o && o.position) this.spatialIndex.insert(o);
         }
-      } catch (_) {}
+      } catch (_) { /* spatial index is an optimization; rebuild is best-effort */ }
     }
 
     // (CameraMixin: _setFollow/_clearFollow/_updatePauseState/_updateFollow

@@ -24,7 +24,7 @@ const path = require('path');
       if ((v.startsWith('"') && v.endsWith('"')) || (v.startsWith("'") && v.endsWith("'"))) v = v.slice(1, -1);
       if (!(k in process.env)) process.env[k] = v;
     }
-  } catch (_) {}
+  } catch (_) { /* .env is optional; real env vars take precedence */ }
 })();
 
 const PORT = process.env.WEBHOOK_PORT || 3000;
@@ -56,7 +56,7 @@ if (!process.env.RESEND_FROM && !RESEND_FROM) {
 function log(msg) {
   const line = new Date().toISOString() + ' ' + msg;
   console.log(line);
-  try { fs.appendFileSync(LOG_FILE, line + '\n'); } catch (_) {}
+  try { fs.appendFileSync(LOG_FILE, line + '\n'); } catch (_) { /* console.log above already recorded it */ }
 }
 
 function verifySignature(body, signature) {
@@ -115,7 +115,7 @@ const server = http.createServer((req, res) => {
   // slash so '/webhooks/creem/', '/webhooks/creem?x=1' etc. don't 404.
   // A 404 here shows up in Creem's dashboard as failed delivery.
   let pathname = req.url || '';
-  try { pathname = new URL(req.url || '/', 'http://localhost').pathname; } catch (_) {}
+  try { pathname = new URL(req.url || '/', 'http://localhost').pathname; } catch (_) { /* fall back to the raw path */ }
   pathname = pathname.replace(/\/+$/, '') || '/';
   if ((pathname !== '/webhooks/creem' && pathname !== '/webhook/creem') || req.method !== 'POST') {
     log(`404 ${req.method} ${req.url}`);
@@ -161,9 +161,8 @@ const server = http.createServer((req, res) => {
       log('No email in event'); res.writeHead(400); res.end('no email'); return;
     }
     log(`Issuing license for ${email}`);
-    let child;
     try {
-      child = execFile(KEYGEN_SCRIPT, [email, 'pro', '365'], { timeout: 30000 }, (err, stdout) => {
+      execFile(KEYGEN_SCRIPT, [email, 'pro', '365'], { timeout: 30000 }, (err, stdout) => {
       if (err) { log('keygen failed: ' + err.message); res.writeHead(500); res.end('keygen failed'); return; }
       // keygen.sh prints a decorated report — the license is the
       // `License:` line, NOT the last line (which is a ━━━ border).

@@ -9,6 +9,8 @@
 
   var banner = null;
   var errorCount = 0;
+  var lastToastMessage = null;
+  var lastToastAt = 0;
 
   function statusBar() {
     try {
@@ -48,7 +50,7 @@
       reloadBtn.onclick = function () {
         try {
           window.location.reload();
-        } catch (_) {}
+        } catch (_) { /* best-effort: nothing else to do if reload fails */ }
       };
       var dismissBtn = document.createElement("button");
       dismissBtn.textContent = "\u2715";
@@ -58,29 +60,40 @@
         "padding:5px 10px;border:none;background:none;color:var(--text-muted);cursor:pointer;";
       dismissBtn.onclick = function () {
         if (banner && banner.parentNode) banner.parentNode.removeChild(banner);
+        banner = null;
+        // Dismissing is an explicit "I've seen this" — don't re-banner on
+        // the very next identical error.
+        errorCount = 0;
       };
       banner.appendChild(icon);
       banner.appendChild(text);
       banner.appendChild(reloadBtn);
       banner.appendChild(dismissBtn);
       document.body.appendChild(banner);
-    } catch (_) {}
+    } catch (_) { /* best-effort: banner is advisory only */ }
   }
 
   function report(kind, err) {
     errorCount += 1;
-    var message = "";
+    var message = "Unknown error";
     try {
-      message = (err && (err.message || err.reason || err)) || "Unknown error";
-      message = String(message).slice(0, 300);
-    } catch (_) {
-      message = "Unknown error";
-    }
+      var raw = err && (err.message || err.reason || err);
+      if (raw) message = String(raw).slice(0, 300);
+    } catch (_) { /* keep the default message */ }
     try {
       console.error("[DiskRaptor error-boundary][" + kind + "]", err);
-    } catch (_) {}
+    } catch (_) { /* logging must never throw into the reporter */ }
+    // A scan loop that fails per-file would otherwise stack identical
+    // toasts. Show each distinct message at most once per 5 s; the status
+    // bar and repeated-error banner below still update every time.
+    var now = Date.now();
+    var duplicateToast = message === lastToastMessage && now - lastToastAt < 5000;
+    if (!duplicateToast) {
+      lastToastMessage = message;
+      lastToastAt = now;
+    }
     try {
-      if (window.showToast) {
+      if (window.showToast && !duplicateToast) {
         var t = (window.__ || window.t || function (s) { return s; })("toast.failed");
         window.showToast(
           typeof t === "string" && t.indexOf("{err}") >= 0
@@ -89,13 +102,13 @@
           "error",
         );
       }
-    } catch (_) {}
+    } catch (_) { /* best-effort: toast is advisory */ }
     var sb = statusBar();
     if (sb) {
       try {
         sb.textContent = "Error: " + message;
         sb.style.color = "#f85149";
-      } catch (_) {}
+      } catch (_) { /* status bar may be mid-rebuild */ }
     }
     // Only escalate to a banner when errors repeat (a single transient
     // failure shouldn't block the UI).
@@ -112,6 +125,8 @@
   window.__errorBoundary = {
     reset: function () {
       errorCount = 0;
+      lastToastMessage = null;
+      lastToastAt = 0;
       if (banner && banner.parentNode) banner.parentNode.removeChild(banner);
       banner = null;
     },

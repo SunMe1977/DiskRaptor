@@ -800,18 +800,35 @@ pub(crate) fn get_app_icon(path: String) -> JsonResult {
 /// launch arbitrary programs (e.g. `file:///path/to/script`). Exposed as a
 /// standalone function so the allowlist is unit-tested.
 fn is_safe_url(url: &str) -> bool {
-    let lower = url.trim().to_ascii_lowercase();
-    lower.starts_with("https://")
-        || lower.starts_with("http://")
-        || lower.starts_with("mailto:")
+    let trimmed = url.trim();
+    // Reject embedded whitespace/control characters: they can make the OS
+    // opener (and downstream parsers) see a different URL than we checked.
+    if trimmed.chars().any(|c| c.is_whitespace() || c.is_control()) {
+        return false;
+    }
+    let lower = trimmed.to_ascii_lowercase();
+    if let Some(rest) = lower
+        .strip_prefix("https://")
+        .or_else(|| lower.strip_prefix("http://"))
+    {
+        // Require a non-empty host: "https://" / "https://?x" open nothing
+        // useful and only ever come from a corrupted/compromised caller.
+        let host = rest.split(['/', '?', '#']).next().unwrap_or("");
+        return !host.is_empty();
+    }
+    if let Some(rest) = lower.strip_prefix("mailto:") {
+        return !rest.is_empty();
+    }
+    false
 }
 
 #[tauri::command]
 pub(crate) fn open_url(url: String) -> JsonResult {
-    if !is_safe_url(&url) {
+    let trimmed = url.trim();
+    if !is_safe_url(trimmed) {
         return JsonResult::err("Blocked URL scheme");
     }
-    let _ = open::that(&url);
+    let _ = open::that(trimmed);
     JsonResult::ok_empty()
 }
 
@@ -1042,6 +1059,15 @@ mod tests {
         assert!(!is_safe_url("ftp://example.com"));
         assert!(!is_safe_url("data:text/html,<script>"));
         assert!(!is_safe_url(""));
+        // Hardening: scheme alone is not enough — a host/target must follow,
+        // and embedded whitespace/control must not smuggle a second meaning.
+        assert!(is_safe_url("HTTPS://EXAMPLE.COM/path?q=1"));
+        assert!(!is_safe_url("https://"));
+        assert!(!is_safe_url("https://?query-only"));
+        assert!(!is_safe_url("mailto:"));
+        assert!(!is_safe_url("https://exa mple.com"));
+        assert!(!is_safe_url("https://exa\tmple.com"));
+        assert!(!is_safe_url("https://example.com/\u{0001}"));
     }
 
     #[test]

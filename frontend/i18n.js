@@ -33,7 +33,7 @@
     { code: "vi", flag: "🇻🇳", label: "Tiếng Việt" },
     { code: "ru", flag: "🇷🇺", label: "Русский" },
     { code: "uk", flag: "🇺🇦", label: "Українська" },
-    { code: "ar", flag: "🇸🇦", label: "العربية" },
+    { code: "ar", flag: "🇸🇦", label: "العربية", rtl: true },
     { code: "zh", flag: "🇨🇳", label: "简体中文" },
     { code: "zh-tw", flag: "🇹🇼", label: "繁體中文" },
     { code: "ja", flag: "🇯🇵", label: "日本語" },
@@ -103,6 +103,15 @@
     return loadQueue;
   }
 
+  // Keep <html lang> and <html dir> in sync with the resolved locale.
+  // Arabic (and any future RTL locale flagged in LANGUAGES) flips the
+  // document direction so the flex layout mirrors correctly.
+  function applyDocumentLocale() {
+    document.documentElement.lang = resolvedLocale;
+    const entry = LANGUAGES.find(function (l) { return l.code === resolvedLocale; });
+    document.documentElement.dir = entry && entry.rtl ? "rtl" : "ltr";
+  }
+
   function setLocale(locale) {
     currentLocale = locale;
     localStorage.setItem("diskraptor-lang", locale);
@@ -114,7 +123,7 @@
         detail: { locale: resolvedLocale, raw: locale },
       }),
     );
-    document.documentElement.lang = resolvedLocale;
+    applyDocumentLocale();
     // Re-apply once the chosen language's data is present.
     ensureLoaded(resolvedLocale).then(function () {
       resolvedLocale = resolveLocale(currentLocale);
@@ -126,7 +135,7 @@
           detail: { locale: resolvedLocale, raw: currentLocale },
         }),
       );
-      document.documentElement.lang = resolvedLocale;
+      applyDocumentLocale();
     });
   }
 
@@ -220,7 +229,7 @@
       resolvedLocale = base;
       applyTranslations();
       syncNativeMenus();
-      document.documentElement.lang = base;
+      applyDocumentLocale();
       window.dispatchEvent(
         new CustomEvent("locale-changed", {
           detail: { locale: base, raw: currentLocale },
@@ -245,6 +254,7 @@
   // UI shows English (or the last selected language) until it arrives.
   resolvedLocale = resolveLocale(currentLocale);
   applyTranslations();
+  applyDocumentLocale();
   syncNativeMenus();
   window.I18N.ready = ensureLoaded(resolvedLocale).then(function () {
     resolvedLocale = resolveLocale(currentLocale);
@@ -257,7 +267,7 @@
         detail: { locale: resolvedLocale, raw: currentLocale },
       }),
     );
-    document.documentElement.lang = resolvedLocale;
+    applyDocumentLocale();
   });
 
   if (localStorage.getItem("diskraptor-debug")) {

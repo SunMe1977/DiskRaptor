@@ -816,7 +816,7 @@ window.app.initScan = function (refs) {
           state.currentStats = result.stats;
           try {
             window.dispatchEvent(new CustomEvent("scan-complete", { detail: { path: path, stats: result.stats } }));
-          } catch (_) {}
+          } catch (_) { /* listener errors must not break scan completion */ }
           statsPanel.render(result.stats);
           diagram.setData(result.stats);
           const files = Number(

@@ -235,8 +235,8 @@ window.app.initSettings = function (config) {
                const cur = await window.__TAURI__.invoke("load_settings", {});
                const lr = cur && cur.report_schedule && cur.report_schedule.last_run;
                if (lr) reportSchedule.last_run = lr;
-             } catch (_) {}
-              const __t = window.__ || window.t || function (s) { return s; };
+              } catch (_) { /* best-effort: last_run stamp is optional */ }
+               const __t = window.__ || window.t || function (s) { return s; };
               if (autoStartEl) {
               window.__TAURI__
                 .invoke("set_autostart", { enabled: autoStart })
@@ -319,7 +319,7 @@ let detailVisible = false;
        if (ramBar) {
          ramBar.style.cursor = "pointer";
          ramBar.addEventListener("click", function () {
-           try { if (typeof gc === "function") gc(); } catch (_) {}
+           try { if (typeof globalThis.gc === "function") globalThis.gc(); } catch (_) { /* GC hint only exists with --expose-gc */ }
            detailVisible = !detailVisible;
            if (ramDetailPanel) ramDetailPanel.style.display = detailVisible ? "flex" : "none";
            updateRam();

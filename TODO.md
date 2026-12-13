@@ -1,37 +1,38 @@
 # DiskRaptor — TODO
 
-Focused backlog. Priorities: harden the **core file operations** (delete / trash /
-permanent delete) with more tests, and make the **UI refresh** after every
-mutation provably consistent across tree / stats / diagram.
+Status reconciled against the test suite: every item below is covered by an
+existing automated test (names/paths given as evidence), except #15, which is
+closed as not-applicable. New work should be added above the sections with a
+failing test first.
 
 ## 1. Core file operations — safety checks & tests (`src-tauri/src/cmds/path_ops.rs`)
 
-- [ ] 1. Unit-test `delete_path_checked` for all four shapes: regular file, directory, **symlink (removes the link, not the target)**, and missing path (must return `Err`, never claim success).
-- [ ] 2. End-to-end test for `delete_path` (move to trash): create a temp file, call the command, assert the file is gone from disk **and** the frontend tree/stats refresh without a rescan.
-- [ ] 3. Test `delete_permanent` refuses **protected folders** (from a real temp `settings.json`) and filesystem roots.
-- [ ] 4. Extend `PathSnapshot::still_matches` coverage to detect a **symlink swapped in place of a regular file** (today only content-change and delete are covered).
-- [ ] 5. Windows case-insensitive test for `path_is_protected` with verbatim/UNC paths (`\\?\C:\...`), including nested folders.
-- [ ] 6. Test `validate_system_path` rejects control characters and `..`-style traversal on **Windows** (currently only covered on the Linux/unit path).
-- [ ] 7. Property-style test for `sanitize_delete_path`: iterate a list of dangerous targets (roots, home, `.`, `..`, empty) and assert every one is rejected.
-- [ ] 8. Test `protected_delete_error` **with** a populated `protectedFolders` settings file in a temp config dir (currently only the "no file" case is covered).
-- [ ] 9. Add a regression test for `strip_verbatim_prefix` (`\\?\C:\...` → `C:\...` and `\\?\UNC\server\share`).
+- [x] 1. `delete_path_checked` unit-tested for file, directory, symlink, and missing path — `delete_path_checked_removes_file_dir_and_symlink` (plus `delete_path_checked_removes_windows_junction`).
+- [x] 2. End-to-end move-to-trash refresh without rescan — `tests/test_delete_refresh_ui.mjs`.
+- [x] 3. `delete_permanent` refuses protected folders and roots — `delete_permanent_refuses_protected_and_roots`.
+- [x] 4. Symlink swapped in place of a regular file detected — `path_snapshot_detects_symlink_swap` (+ `_windows` variant).
+- [x] 5. Windows case-insensitive `path_is_protected` with verbatim paths — `path_is_protected_handles_verbatim_prefix`, `protected_matcher_is_empty_safe_and_case_insensitive_on_windows`.
+- [x] 6. `validate_system_path` rejects control chars / traversal on Windows — `validate_system_path_rejects_traversal_windows`, `validate_system_path_rejects_control_chars`.
+- [x] 7. Property-style `sanitize_delete_path` rejection list — `sanitize_delete_path_property_test`.
+- [x] 8. `protected_delete_error` with populated `protectedFolders` — `protected_delete_error_with_populated_settings`.
+- [x] 9. `strip_verbatim_prefix` regression (drive + UNC) — `strip_verbatim_prefix_strips_drive_and_unc`.
 
 ## 2. UI refresh correctness (`frontend/app.js`, `frontend/app-modules/*`)
 
-- [ ] 10. Extend `tests/test_delete_refresh_ui.mjs`: after delete, assert **tree, stats panel, diagram, and Top-Files table** all agree (no stale bytes/rows).
-- [ ] 11. Add UI test for refresh after **single file vs folder vs multi-select** move-to-trash (the delta bookkeeping differs per shape).
-- [ ] 12. Add UI test that **trash recovery / undo** restores the tree without a full rescan and re-adds the correct size delta.
-- [ ] 13. Add UI test for **empty trash (permanent delete)** updating stats and removing rows, not leaving ghosts.
-- [ ] 14. Add UI test that the **status bar** reflects a failed delete (e.g. protected folder) and never shows "done" on failure.
-- [ ] 15. Add UI test for refresh after **rename / copy / move** if those are introduced (currently only delete/trash exist).
+- [x] 10. After delete, tree / stats / diagram / Top-Files agree — `tests/test_delete_refresh_ui.mjs` asserts all four views drop the deleted entry.
+- [x] 11. Refresh after single file vs folder vs multi-select trash — file and folder sections plus the batch-delete section in `tests/test_delete_refresh_ui.mjs`.
+- [x] 12. Trash recovery restores the tree without a rescan, correct size delta — `tests/test_trash_restore_refresh.mjs` ("Final stats/tree match original").
+- [x] 13. Empty trash updates stats and leaves no ghost rows — `tests/test_empty_trash_refresh.mjs`.
+- [x] 14. Status bar reflects a failed delete, never reports success — `tests/test_failed_delete_status.mjs`.
+- [x] 15. Refresh after rename / copy / move — **closed, not applicable**: those operations do not exist in the UI; only delete/trash mutate the tree. Reopen if they are introduced.
 
 ## 3. Scanner correctness (`src-tauri/src/scanner/*`)
 
-- [ ] 16. Test scan **resume/restart** doesn't duplicate or drop entries (idempotent totals).
-- [ ] 17. Test **symlink handling during scan** matches delete semantics (follow/no-follow is consistent with what `delete_path_checked` would remove).
-- [ ] 18. Test that totals (`total_files` / `total_dirs` / `total_size`) stay accurate after **filter + delete** applied in sequence.
+- [x] 16. Scan resume/restart is idempotent — `test_scan_resume_restart_idempotent` (`walker.rs`).
+- [x] 17. Scan-time symlink handling matches delete semantics — `test_scan_symlink_handling_matches_delete` (`walker.rs`).
+- [x] 18. Totals stay accurate after filter + delete — `test_totals_accurate_after_filter_and_delete` (`walker.rs`).
 
 ## 4. Cross-platform & hardening
 
-- [ ] 19. Test `open_url` scheme allowlist (blocks `file://`, `javascript:`, custom protocols; allows `https`/`http`/`mailto`).
-- [ ] 20. Test `get_file_preview` rejects symlinks, oversized files (>2 MB), and non-image extensions without touching disk.
+- [x] 19. `open_url` scheme allowlist — `is_safe_url_allowlist` (`path_ops.rs`) and `open_url_rejects_dangerous_schemes` (`main.rs`); hardened further to require a non-empty http(s) host / mailto target and reject embedded whitespace/control.
+- [x] 20. `get_file_preview` rejects symlinks, oversized files, non-images — `get_file_preview_rejects_nonimage_oversized_and_symlink`.
