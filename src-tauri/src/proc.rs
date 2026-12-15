@@ -84,6 +84,7 @@ pub(crate) fn run_bounded_output(
 /// Bounded variant returning the raw `ExitStatus` (for installers/uninstallers
 /// whose output is discarded). Times out after `timeout` with an
 /// `io::ErrorKind::TimedOut` error, after killing the child.
+#[allow(dead_code)] // exercised by unit tests; not yet used in production paths
 pub(crate) fn run_bounded_status(
     cmd: &str,
     args: &[&str],
