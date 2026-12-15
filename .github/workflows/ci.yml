@@ -53,6 +53,12 @@ jobs:
         env:
           SCCACHE_GHA_ENABLED: "true"
           RUSTC_WRAPPER: "sccache"
+      - run: cargo fmt --manifest-path src-tauri/Cargo.toml -- --check
+      - name: Install cargo-deny
+        uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-deny
+      - run: cargo deny --manifest-path src-tauri/Cargo.toml check
       - run: cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings
         env:
           SCCACHE_GHA_ENABLED: "true"

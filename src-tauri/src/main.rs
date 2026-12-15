@@ -8,58 +8,59 @@ mod ipc;
 mod lifecycle;
 mod menu;
 mod menu_i18n;
+mod proc;
 mod scanner;
 mod smart;
 mod state;
 mod streaming;
 #[cfg(feature = "test-server")]
 mod test_server;
-mod tray;
 mod trash;
+mod tray;
 mod window;
 
 use crate::state::{AppState, JsonResult, ScanResultData};
+#[allow(unused_imports)]
+use parking_lot::Mutex;
+#[allow(unused_imports)]
+use serde::Serialize;
 #[allow(unused_imports)]
 use std::sync::atomic::{AtomicBool, AtomicU64};
 #[allow(unused_imports)]
 use std::sync::Arc;
 #[allow(unused_imports)]
-use parking_lot::Mutex;
-#[allow(unused_imports)]
 use std::time::Instant;
-#[allow(unused_imports)]
-use tauri::Manager;
 #[allow(unused_imports)]
 use tauri::Emitter;
 #[allow(unused_imports)]
+use tauri::Manager;
+#[allow(unused_imports)]
 use tauri_plugin_autostart::MacosLauncher;
 #[allow(unused_imports)]
-use serde::Serialize;
-#[allow(unused_imports)]
-use tracing::{info, error};
+use tracing::{error, info};
 
 // Re-export the command domains so the crate-root API (integration tests,
 // sibling modules smart/trash/browser) stays source compatible after splitting
 // main.rs into cmds/. Several names are only referenced from #[cfg(test)] or
 // platform-gated sibling modules, hence the allow.
+#[cfg(target_os = "windows")]
+#[allow(unused_imports)]
+pub(crate) use cmds::native_browser_icon;
+#[cfg(not(target_os = "windows"))]
+#[allow(unused_imports)]
+pub(crate) use cmds::run_output;
 #[allow(unused_imports)]
 pub(crate) use cmds::{
     cancel_dup_scan, cancel_scan, check_admin_needed, check_for_updates, classify_download,
     delete_path, delete_permanent, exit_app, find_duplicates, get_app_data_dir, get_app_info,
     get_app_version, get_children, get_chunk, get_dir_stats, get_dup_result, get_dup_stats,
-    get_file_preview, get_home_dir, get_icon, get_memory_info, get_process_memory, get_scan_progress,
-    get_scan_result, get_stats, get_trash_path, get_volume_stats, in_mac_sandbox, install_update,
-    is_sandboxed, list_downloads_candidates, list_drives, list_volumes_via_sysinfo, load_settings,
-    open_explorer, open_properties, open_terminal, open_url, parse_system_profiler_disks,
-    pick_directory, release_scan, request_permissions, restart_as_admin, sanitize_delete_path,
-    save_settings, start_scan, validate_system_path,
+    get_file_preview, get_home_dir, get_icon, get_memory_info, get_process_memory,
+    get_scan_progress, get_scan_result, get_stats, get_trash_path, get_volume_stats,
+    in_mac_sandbox, install_update, is_sandboxed, list_downloads_candidates, list_drives,
+    list_volumes_via_sysinfo, load_settings, open_explorer, open_properties, open_terminal,
+    open_url, parse_system_profiler_disks, pick_directory, release_scan, request_permissions,
+    restart_as_admin, sanitize_delete_path, save_settings, start_scan, validate_system_path,
 };
-#[cfg(not(target_os = "windows"))]
-#[allow(unused_imports)]
-pub(crate) use cmds::run_output;
-#[cfg(target_os = "windows")]
-#[allow(unused_imports)]
-pub(crate) use cmds::native_browser_icon;
 
 // -- Main -------------------------------------------------------------------
 
@@ -68,9 +69,18 @@ fn main() {
         lifecycle::focus_existing_and_exit();
     }
 
-    let settings_path = dirs::config_dir()
-        .unwrap_or_else(|| std::path::PathBuf::from("."))
-        .join("diskraptor").join("settings.json");
+    // DISKRAPTOR_SETTINGS_PATH overrides the profile settings file (used by
+    // the UI test harness so tests never read/write the developer's real
+    // profile — theme toggles, scan history, favorites, ...).
+    let settings_path = std::env::var_os("DISKRAPTOR_SETTINGS_PATH")
+        .filter(|v| !v.is_empty())
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(|| {
+            dirs::config_dir()
+                .unwrap_or_else(|| std::path::PathBuf::from("."))
+                .join("diskraptor")
+                .join("settings.json")
+        });
     if let Some(parent) = settings_path.parent() {
         let _ = std::fs::create_dir_all(parent);
     }
@@ -87,7 +97,10 @@ fn main() {
 
     let app = tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
-        .plugin(tauri_plugin_autostart::init(MacosLauncher::LaunchAgent, None))
+        .plugin(tauri_plugin_autostart::init(
+            MacosLauncher::LaunchAgent,
+            None,
+        ))
         .plugin(tauri_plugin_log::Builder::default().build())
         .manage(app_state)
         .setup(|app| {
@@ -114,9 +127,13 @@ fn main() {
         })
         .on_window_event(|window, event| {
             if let tauri::WindowEvent::CloseRequested { api, .. } = event {
+                // Close-to-tray: hide immediately, then prevent the default
+                // close and persist bounds in the background. Doing the disk
+                // write before the hide could occasionally leave the window
+                // visible (the hide was blocked on I/O).
+                let _ = window.hide();
                 api.prevent_close();
                 crate::window::save_window_bounds(window);
-                let _ = window.hide();
             }
         })
         .menu(menu::build_native_menu)
@@ -137,13 +154,12 @@ fn main() {
     });
 }
 
-
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::scanner::tree::format_size;
     #[cfg(target_os = "macos")]
     use crate::browser::{browser_defs, browser_paths};
+    use crate::scanner::tree::format_size;
 
     #[test]
     fn parse_system_profiler_handles_empty_input() {
@@ -237,7 +253,9 @@ mod tests {
     #[test]
     fn safari_paths_fall_back_to_container() {
         for def in browser_defs() {
-            if def.name != "Safari" { continue; }
+            if def.name != "Safari" {
+                continue;
+            }
             if let Some((_base, cookies, cache)) = browser_paths(&def) {
                 assert!(!cookies.is_empty());
                 assert!(!cache.is_empty());
@@ -259,21 +277,39 @@ mod tests {
     #[test]
     fn classify_download_detects_temp_files() {
         assert_eq!(classify_download("file.part", 100, 1), (true, false, false));
-        assert_eq!(classify_download("setup.crdownload", 100, 1), (true, false, false));
+        assert_eq!(
+            classify_download("setup.crdownload", 100, 1),
+            (true, false, false)
+        );
         assert_eq!(classify_download("data.tmp", 100, 1), (true, false, false));
-        assert_eq!(classify_download("image.download", 100, 1), (true, false, false));
+        assert_eq!(
+            classify_download("image.download", 100, 1),
+            (true, false, false)
+        );
     }
 
     #[test]
     fn classify_download_detects_old_and_large() {
-        assert_eq!(classify_download("archive.zip", 200 * 1024 * 1024, 1), (false, false, true));
-        assert_eq!(classify_download("old_file.pdf", 1000, 120), (false, true, false));
-        assert_eq!(classify_download("normal.txt", 5000, 5), (false, false, false));
+        assert_eq!(
+            classify_download("archive.zip", 200 * 1024 * 1024, 1),
+            (false, false, true)
+        );
+        assert_eq!(
+            classify_download("old_file.pdf", 1000, 120),
+            (false, true, false)
+        );
+        assert_eq!(
+            classify_download("normal.txt", 5000, 5),
+            (false, false, false)
+        );
     }
 
     #[test]
     fn classify_download_is_case_insensitive() {
-        assert_eq!(classify_download("BIG.MOVIE.PART", 100, 1), (true, false, false));
+        assert_eq!(
+            classify_download("BIG.MOVIE.PART", 100, 1),
+            (true, false, false)
+        );
     }
 
     #[test]
@@ -323,7 +359,7 @@ mod tests {
             }
             arena.nodes.push(n);
         }
-         let chunks = chunk_tree(&arena, &None).unwrap();
+        let chunks = chunk_tree(&arena, &None).unwrap();
         assert_eq!(chunks.len(), 3, "25000 nodes -> 3 chunks of 10000");
         assert_eq!(chunks[0].start_index, 0);
         assert_eq!(chunks[1].start_index, 10_000);
@@ -334,22 +370,37 @@ mod tests {
 
     #[test]
     fn borrowed_chunk_json_matches_tree_chunk() {
-        use crate::scanner::tree::{
-            BorrowedChunk, NodeType, TreeNode, TreeNodeArena, TreeChunk,
-        };
+        use crate::scanner::tree::{BorrowedChunk, NodeType, TreeChunk, TreeNode, TreeNodeArena};
         let mut arena = TreeNodeArena::with_capacity(8);
         let root = arena.alloc(TreeNode {
-            name: "root".into(), size: 3, file_count: 2, dir_count: 1,
-            node_type: NodeType::Directory, parent: u32::MAX,
-            first_child: u32::MAX, next_sibling: u32::MAX, depth: 0,
-            chunk_id: 0, mtime: 0,
+            name: "root".into(),
+            size: 3,
+            file_count: 2,
+            dir_count: 1,
+            node_type: NodeType::Directory,
+            parent: u32::MAX,
+            first_child: u32::MAX,
+            next_sibling: u32::MAX,
+            depth: 0,
+            chunk_id: 0,
+            mtime: 0,
         });
-        for (i, (n, s, mt)) in [("a.txt", 1u64, 11u64), ("b.bin", 2, 22)].iter().enumerate() {
+        for (i, (n, s, mt)) in [("a.txt", 1u64, 11u64), ("b.bin", 2, 22)]
+            .iter()
+            .enumerate()
+        {
             arena.alloc(TreeNode {
-                name: n.to_string(), size: *s, file_count: 1, dir_count: 0,
-                node_type: NodeType::File, parent: root,
-                first_child: u32::MAX, next_sibling: u32::MAX, depth: 1,
-                chunk_id: 0, mtime: *mt,
+                name: n.to_string(),
+                size: *s,
+                file_count: 1,
+                dir_count: 0,
+                node_type: NodeType::File,
+                parent: root,
+                first_child: u32::MAX,
+                next_sibling: u32::MAX,
+                depth: 1,
+                chunk_id: 0,
+                mtime: *mt,
             });
             let _ = i;
         }
@@ -359,7 +410,10 @@ mod tests {
             n.chunk_id = 7;
         }
         let owned = TreeChunk {
-            chunk_id: 7, total_chunks: 1, total_nodes: 3, start_index: 0,
+            chunk_id: 7,
+            total_chunks: 1,
+            total_nodes: 3,
+            start_index: 0,
             nodes: owned_nodes,
         };
         let a = serde_json::to_value(&borrowed).unwrap();
@@ -379,7 +433,11 @@ mod tests {
             // BorrowedNode includes arena_index - skip that
             let mut a_obj = an.as_object().unwrap().clone();
             a_obj.remove("arena_index");
-            assert_eq!(a_obj, bn.as_object().unwrap().clone(), "Node fields diverged");
+            assert_eq!(
+                a_obj,
+                bn.as_object().unwrap().clone(),
+                "Node fields diverged"
+            );
         }
     }
 }

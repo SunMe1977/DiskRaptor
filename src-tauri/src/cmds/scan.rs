@@ -2,11 +2,11 @@
 //! per-chunk children. State lives in `AppState` (declared in main.rs); these
 //! commands are kept separate so the concurrency-heavy walker glue is isolated
 //! from the rest of the command surface.
-use crate::{AppState, JsonResult, ScanResultData, state::LiveEntries, scanner};
-use anyhow::Result;
 use crate::scanner::tree::format_size;
 use crate::scanner::tree::{NodeType, TreeNodeArena};
 use crate::streaming::chunker::chunk_size;
+use crate::{scanner, state::LiveEntries, AppState, JsonResult, ScanResultData};
+use anyhow::Result;
 use parking_lot::Mutex;
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -118,13 +118,19 @@ fn run_watchdog(
     {
         let s = result_handle.state::<AppState>();
         *s.scan.cancel_flag.lock() = Some(cancel_flag.clone());
-        if s.scan.cancelled.load(Ordering::Acquire) { return None; }
+        if s.scan.cancelled.load(Ordering::Acquire) {
+            return None;
+        }
     }
 
     let (tx, rx) = std::sync::mpsc::channel();
-    let worker = std::thread::Builder::new().name("scan-worker".into()).spawn(move || {
-        let _ = tx.send(catch_unwind(AssertUnwindSafe(|| scanner::walker::scan_directory_with_progress(config, progress))));
-    });
+    let worker = std::thread::Builder::new()
+        .name("scan-worker".into())
+        .spawn(move || {
+            let _ = tx.send(catch_unwind(AssertUnwindSafe(|| {
+                scanner::walker::scan_directory_with_progress(config, progress)
+            })));
+        });
 
     let poll = Duration::from_millis(250);
     let mut cancel_since = None;
@@ -134,19 +140,27 @@ fn run_watchdog(
             s.scan.files_found.store(files, Ordering::Relaxed);
             s.scan.dirs_found.store(dirs, Ordering::Relaxed);
             s.scan.bytes_found.store(bytes, Ordering::Relaxed);
-             if !msg.is_empty() { *s.scan.current_dir.lock() = msg.clone(); }
-             let errs = s.scan.errors.lock().clone();
-             let _ = result_handle.emit("scan:progress", serde_json::json!({
-                 "scan_id": scan_id, "files": files, "dirs": dirs,
-                 "bytes": bytes, "path": msg,
-                 "errors_summary": error_summary(&errs),
-             }));
+            if !msg.is_empty() {
+                *s.scan.current_dir.lock() = msg.clone();
+            }
+            let errs = s.scan.errors.lock().clone();
+            let _ = result_handle.emit(
+                "scan:progress",
+                serde_json::json!({
+                    "scan_id": scan_id, "files": files, "dirs": dirs,
+                    "bytes": bytes, "path": msg,
+                    "errors_summary": error_summary(&errs),
+                }),
+            );
         }
         match rx.recv_timeout(poll) {
             Ok(res) => break Some(res),
             Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => {
                 s.scan.errors.lock().extend(scan_errors.lock().clone());
-                s.scan.errors.lock().push("Scan worker exited without a result".into());
+                s.scan
+                    .errors
+                    .lock()
+                    .push("Scan worker exited without a result".into());
                 break None;
             }
             Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {
@@ -169,7 +183,9 @@ fn run_watchdog(
             }
         }
     };
-    if let Ok(w) = worker { drop(w); }
+    if let Ok(w) = worker {
+        drop(w);
+    }
     // Unwrap catch_unwind result: Result<Result<ScanResult>, Box<dyn Any + Send>>
     // -> Option<Result<ScanResult>> (None if panic)
     watchdog_result.map(|r| match r {
@@ -183,7 +199,12 @@ fn run_watchdog(
 
 /// Persist scan errors to a rotating daily log file for debugging.
 /// Returns the path to the log file if successful.
-fn persist_scan_errors(scan_id: u64, root_path: &str, errors: &[String], termination: scanner::walker::ScanTermination) -> Option<std::path::PathBuf> {
+fn persist_scan_errors(
+    scan_id: u64,
+    root_path: &str,
+    errors: &[String],
+    termination: scanner::walker::ScanTermination,
+) -> Option<std::path::PathBuf> {
     use std::fs::{self, OpenOptions};
     use std::io::Write;
     use std::path::PathBuf;
@@ -240,8 +261,11 @@ fn finalize_scan(
             s.scan.errors.lock().extend(walk_errors.clone());
             let insights = compute_scan_insights(&sr.arena, &root_path);
             let data = ScanResultData {
-                arena: sr.arena, stats: sr.stats, scan_time_ms: elapsed,
-                errors: walk_errors, termination,
+                arena: sr.arena,
+                stats: sr.stats,
+                scan_time_ms: elapsed,
+                errors: walk_errors,
+                termination,
                 root_path: root_path.clone(),
                 insights,
             };
@@ -253,11 +277,17 @@ fn finalize_scan(
             error!(scan_id, error = %e, "Scan failed");
             s.scan.errors.lock().extend(scan_errors.lock().clone());
             s.scan.errors.lock().push(e.to_string());
-            let _ = result_handle.emit("scan:error", serde_json::json!({ "scan_id": scan_id, "error": e.to_string() }));
+            let _ = result_handle.emit(
+                "scan:error",
+                serde_json::json!({ "scan_id": scan_id, "error": e.to_string() }),
+            );
         }
         None => {}
     }
-    let termination = s.scan.result.lock()
+    let termination = s
+        .scan
+        .result
+        .lock()
         .as_ref()
         .map(|result| result.termination)
         .unwrap_or(scanner::walker::ScanTermination::Cancelled);
@@ -266,16 +296,24 @@ fn finalize_scan(
     if !all_errors.is_empty() {
         let _ = persist_scan_errors(scan_id, &root_path, &all_errors, termination);
     }
-    let _ = result_handle.emit("scan:complete", serde_json::json!({
-        "scan_id": scan_id,
-        "phase": 3,
-        "is_running": false,
-        "termination": termination,
-    }));
+    let _ = result_handle.emit(
+        "scan:complete",
+        serde_json::json!({
+            "scan_id": scan_id,
+            "phase": 3,
+            "is_running": false,
+            "termination": termination,
+        }),
+    );
 }
 
 #[tauri::command]
-pub(crate) fn start_scan(path: String, follow_symlinks: Option<bool>, timeout_secs: Option<u64>, app: tauri::AppHandle) -> JsonResult {
+pub(crate) fn start_scan(
+    path: String,
+    follow_symlinks: Option<bool>,
+    timeout_secs: Option<u64>,
+    app: tauri::AppHandle,
+) -> JsonResult {
     let scan = app.state::<AppState>();
     if scan.scan.running.swap(true, Ordering::Acquire) {
         return JsonResult::err("Scan already running");
@@ -289,13 +327,26 @@ pub(crate) fn start_scan(path: String, follow_symlinks: Option<bool>, timeout_se
     prepare_scan_state(&scan, scan_id, &p, live.clone());
 
     let result_handle = app.clone();
-    let spawned = std::thread::Builder::new().name("scan".into()).spawn(move || {
-        let _reset = ResetScanRunning { app: result_handle.clone() };
-        let (config, scan_errors) = scan_config(&p, fs, ts, live, DEFAULT_LIVE_CAP);
-        let (progress, progress_rx) = progress_channel();
-        let result = run_watchdog(config, progress, scan_id, result_handle.clone(), scan_errors.clone(), ts, p.clone(), progress_rx);
-        finalize_scan(result, scan_errors, scan_id, p, result_handle);
-    });
+    let spawned = std::thread::Builder::new()
+        .name("scan".into())
+        .spawn(move || {
+            let _reset = ResetScanRunning {
+                app: result_handle.clone(),
+            };
+            let (config, scan_errors) = scan_config(&p, fs, ts, live, DEFAULT_LIVE_CAP);
+            let (progress, progress_rx) = progress_channel();
+            let result = run_watchdog(
+                config,
+                progress,
+                scan_id,
+                result_handle.clone(),
+                scan_errors.clone(),
+                ts,
+                p.clone(),
+                progress_rx,
+            );
+            finalize_scan(result, scan_errors, scan_id, p, result_handle);
+        });
     if spawned.is_err() {
         scan.scan.running.store(false, Ordering::Release);
         return JsonResult::err("Failed to start scan thread");
@@ -335,10 +386,24 @@ fn progress_termination(
 
 /// Categorize a raw error string into a telemetry kind.
 fn error_kind(msg: &str) -> &'static str {
-    if msg.starts_with("TIMEOUT:") || msg.starts_with("timeout") { "timeout" }
-    else if msg.starts_with("Access denied:") || msg.contains("os error 5") || msg.contains("Permission denied") { "permission_denied" }
-    else if msg.starts_with("jwalk:") || msg.starts_with("walkdir:") || msg.starts_with("metadata:") || msg.starts_with("FindFirstFileW:") || msg.starts_with("FindNextFileW:") || msg.starts_with("open/getattrlistbulk:") { "io_error" }
-    else { "other" }
+    if msg.starts_with("TIMEOUT:") || msg.starts_with("timeout") {
+        "timeout"
+    } else if msg.starts_with("Access denied:")
+        || msg.contains("os error 5")
+        || msg.contains("Permission denied")
+    {
+        "permission_denied"
+    } else if msg.starts_with("jwalk:")
+        || msg.starts_with("walkdir:")
+        || msg.starts_with("metadata:")
+        || msg.starts_with("FindFirstFileW:")
+        || msg.starts_with("FindNextFileW:")
+        || msg.starts_with("open/getattrlistbulk:")
+    {
+        "io_error"
+    } else {
+        "other"
+    }
 }
 
 /// Build a per-scan error summary: counts by kind + the most recent error per kind.
@@ -353,10 +418,30 @@ fn error_summary(errors: &[String]) -> serde_json::Value {
     let mut last_other = String::new();
     for e in errors.iter().rev() {
         match error_kind(e) {
-            "permission_denied" => { perm += 1; if last_perm.is_empty() { last_perm = e.clone(); } }
-            "timeout" => { timeout += 1; if last_timeout.is_empty() { last_timeout = e.clone(); } }
-            "io_error" => { io += 1; if last_io.is_empty() { last_io = e.clone(); } }
-            _ => { other += 1; if last_other.is_empty() { last_other = e.clone(); } }
+            "permission_denied" => {
+                perm += 1;
+                if last_perm.is_empty() {
+                    last_perm = e.clone();
+                }
+            }
+            "timeout" => {
+                timeout += 1;
+                if last_timeout.is_empty() {
+                    last_timeout = e.clone();
+                }
+            }
+            "io_error" => {
+                io += 1;
+                if last_io.is_empty() {
+                    last_io = e.clone();
+                }
+            }
+            _ => {
+                other += 1;
+                if last_other.is_empty() {
+                    last_other = e.clone();
+                }
+            }
         }
     }
     serde_json::json!({
@@ -373,7 +458,11 @@ pub(crate) fn scan_progress_data(state: &AppState) -> serde_json::Value {
     let (files, dirs, bytes) = if let Some(r) = rg.as_ref() {
         (r.stats.total_files, r.stats.total_dirs, r.stats.total_size)
     } else {
-        (state.scan.files_found.load(Ordering::Relaxed), state.scan.dirs_found.load(Ordering::Relaxed), state.scan.bytes_found.load(Ordering::Relaxed))
+        (
+            state.scan.files_found.load(Ordering::Relaxed),
+            state.scan.dirs_found.load(Ordering::Relaxed),
+            state.scan.bytes_found.load(Ordering::Relaxed),
+        )
     };
     let errors: Vec<String> = state.scan.errors.lock().clone();
     let termination = progress_termination(
@@ -383,7 +472,13 @@ pub(crate) fn scan_progress_data(state: &AppState) -> serde_json::Value {
         &errors,
     );
     drop(rg);
-    let phase: u64 = if !is_running && has_result { 3 } else if is_running { 0 } else { 3 };
+    let phase: u64 = if !is_running && has_result {
+        3
+    } else if is_running {
+        0
+    } else {
+        3
+    };
     let elapsed = state.scan.start_time.lock().elapsed().as_secs();
     let cd = state.scan.current_dir.lock().clone();
     let live: Vec<String> = state
@@ -452,7 +547,11 @@ pub(crate) fn build_chunk_with_size(
 }
 
 /// Build the serialized `get_scan_result` payload from a finished scan.
-fn build_result_json(d: &ScanResultData, active_id: u64, settings: &Option<serde_json::Value>) -> serde_json::Value {
+fn build_result_json(
+    d: &ScanResultData,
+    active_id: u64,
+    settings: &Option<serde_json::Value>,
+) -> serde_json::Value {
     let sj = serde_json::json!({
         "total_files": d.stats.total_files, "total_dirs": d.stats.total_dirs,
         "total_size": d.stats.total_size, "scan_time_ms": d.scan_time_ms,
@@ -498,7 +597,11 @@ fn arena_node_path(arena: &TreeNodeArena, root_path: &str, mut idx: usize) -> St
         return root_path.to_string();
     }
     segs.reverse();
-    let sep = if cfg!(target_os = "windows") { "\\" } else { "/" };
+    let sep = if cfg!(target_os = "windows") {
+        "\\"
+    } else {
+        "/"
+    };
     let mut out = root_path.trim_end_matches(['/', '\\']).to_string();
     for s in segs {
         out.push_str(sep);
@@ -632,11 +735,24 @@ mod tests {
         let mut cancel_since = None;
         assert!(!cancellation_grace_expired(&mut cancel_since, start));
         for millis in [250, 500, 750, 999] {
-            assert!(!cancellation_grace_expired(&mut cancel_since, start + Duration::from_millis(millis)));
+            assert!(!cancellation_grace_expired(
+                &mut cancel_since,
+                start + Duration::from_millis(millis)
+            ));
         }
-        assert_eq!(cancel_since, Some(start), "polls must not extend the grace period");
-        assert!(cancellation_grace_expired(&mut cancel_since, start + Duration::from_secs(1)));
-        assert!(cancellation_grace_expired(&mut cancel_since, start + Duration::from_secs(2)));
+        assert_eq!(
+            cancel_since,
+            Some(start),
+            "polls must not extend the grace period"
+        );
+        assert!(cancellation_grace_expired(
+            &mut cancel_since,
+            start + Duration::from_secs(1)
+        ));
+        assert!(cancellation_grace_expired(
+            &mut cancel_since,
+            start + Duration::from_secs(2)
+        ));
     }
 
     #[test]
@@ -657,18 +773,36 @@ mod tests {
         use scanner::walker::ScanTermination::*;
         let timeout = vec!["TIMEOUT: blocked native call".into()];
         assert!(progress_termination(true, None, true, &timeout).is_null());
-        assert_eq!(progress_termination(false, None, true, &timeout), "timed_out");
+        assert_eq!(
+            progress_termination(false, None, true, &timeout),
+            "timed_out"
+        );
         assert_eq!(progress_termination(false, None, true, &[]), "cancelled");
         assert_eq!(progress_termination(false, None, false, &[]), "failed");
-        assert_eq!(progress_termination(false, Some(Cancelled), true, &[]), "cancelled");
-        assert_eq!(progress_termination(false, Some(TimedOut), false, &[]), "timed_out");
-        assert_eq!(progress_termination(false, Some(LimitReached), false, &[]), "limit_reached");
-        assert_eq!(progress_termination(false, Some(Completed), true, &[]), "completed");
+        assert_eq!(
+            progress_termination(false, Some(Cancelled), true, &[]),
+            "cancelled"
+        );
+        assert_eq!(
+            progress_termination(false, Some(TimedOut), false, &[]),
+            "timed_out"
+        );
+        assert_eq!(
+            progress_termination(false, Some(LimitReached), false, &[]),
+            "limit_reached"
+        );
+        assert_eq!(
+            progress_termination(false, Some(Completed), true, &[]),
+            "completed"
+        );
     }
 
     #[test]
     fn scan_timeout_default_and_disabled_contract() {
-        assert_eq!(scanner::walker::ScanConfig::default().scan_timeout_secs, 120);
+        assert_eq!(
+            scanner::walker::ScanConfig::default().scan_timeout_secs,
+            120
+        );
         let (config, _) = scan_config("root", false, 0, LiveEntries::default(), 1000);
         assert_eq!(config.scan_timeout_secs, 0);
         assert!(config.activity.timeout_message(0, "root").is_none());
@@ -677,7 +811,9 @@ mod tests {
     #[test]
     fn detached_progress_is_isolated_from_a_retry_and_bounded() {
         let (old_callback, old_rx) = progress_channel();
-        for n in 0..100 { old_callback(n, 0, 0, "old scan"); }
+        for n in 0..100 {
+            old_callback(n, 0, 0, "old scan");
+        }
         assert_eq!(old_rx.try_iter().count(), 32);
         drop(old_rx);
         let (new_callback, new_rx) = progress_channel();
@@ -700,7 +836,11 @@ mod tests {
             name: name.to_string(),
             size,
             file_count: if node_type == NodeType::File { 1 } else { 0 },
-            dir_count: if node_type == NodeType::Directory { 1 } else { 0 },
+            dir_count: if node_type == NodeType::Directory {
+                1
+            } else {
+                0
+            },
             node_type,
             parent,
             first_child: u32::MAX,
@@ -715,16 +855,72 @@ mod tests {
         let mut arena = TreeNodeArena::with_capacity(16);
         // Root size = aggregated total of everything below (as the walker
         // would leave it after finish_scan).
-        let root = arena.alloc(mk_node("data", 1_000_000_000, u32::MAX, 0, 0, NodeType::Directory));
+        let root = arena.alloc(mk_node(
+            "data",
+            1_000_000_000,
+            u32::MAX,
+            0,
+            0,
+            NodeType::Directory,
+        ));
         let now = now_unix_secs();
-        let big = arena.alloc(mk_node("Movies", 800_000_000, root, 1, now, NodeType::Directory));
-        arena.alloc(mk_node("old.bin", 300_000_000, big, 2, now - 500 * 86400, NodeType::File));
-        arena.alloc(mk_node("new.mp4", 500_000_000, big, 2, now - 5 * 86400, NodeType::File));
-        let docs = arena.alloc(mk_node("Documents", 200_000_000, root, 1, now, NodeType::Directory));
-        arena.alloc(mk_node("a.txt", 50_000_000, docs, 2, now - 100 * 86400, NodeType::File));
-        arena.alloc(mk_node("b.txt", 150_000_000, docs, 2, now - 400 * 86400, NodeType::File));
+        let big = arena.alloc(mk_node(
+            "Movies",
+            800_000_000,
+            root,
+            1,
+            now,
+            NodeType::Directory,
+        ));
+        arena.alloc(mk_node(
+            "old.bin",
+            300_000_000,
+            big,
+            2,
+            now - 500 * 86400,
+            NodeType::File,
+        ));
+        arena.alloc(mk_node(
+            "new.mp4",
+            500_000_000,
+            big,
+            2,
+            now - 5 * 86400,
+            NodeType::File,
+        ));
+        let docs = arena.alloc(mk_node(
+            "Documents",
+            200_000_000,
+            root,
+            1,
+            now,
+            NodeType::Directory,
+        ));
+        arena.alloc(mk_node(
+            "a.txt",
+            50_000_000,
+            docs,
+            2,
+            now - 100 * 86400,
+            NodeType::File,
+        ));
+        arena.alloc(mk_node(
+            "b.txt",
+            150_000_000,
+            docs,
+            2,
+            now - 400 * 86400,
+            NodeType::File,
+        ));
         // Deeply nested hog must be skipped because Movies is already listed.
-        arena.alloc(mk_node("archive", 700_000_000, big, 3, now, NodeType::Directory));
+        arena.alloc(mk_node(
+            "archive",
+            700_000_000,
+            big,
+            3,
+            now,
+            NodeType::Directory,
+        ));
         arena
     }
 
@@ -748,7 +944,10 @@ mod tests {
         assert_eq!(names, vec!["Movies", "Documents"]);
         assert_eq!(dirs[0]["pct"].as_f64().unwrap(), 80.0); // 800/1000
         let path0 = dirs[0]["path"].as_str().unwrap();
-        assert!(path0.contains("Movies") && path0.ends_with("Movies"), "got {path0}");
+        assert!(
+            path0.contains("Movies") && path0.ends_with("Movies"),
+            "got {path0}"
+        );
     }
 
     #[test]
@@ -769,7 +968,11 @@ mod tests {
 }
 
 #[tauri::command]
-pub(crate) fn get_scan_result(state: State<AppState>, scan_id: Option<u64>, settings: Option<serde_json::Value>) -> JsonResult {
+pub(crate) fn get_scan_result(
+    state: State<AppState>,
+    scan_id: Option<u64>,
+    settings: Option<serde_json::Value>,
+) -> JsonResult {
     if !scan_id_matches(&state, scan_id) {
         return JsonResult::err("Scan id is stale");
     }
@@ -795,7 +998,12 @@ pub(crate) fn get_scan_result(state: State<AppState>, scan_id: Option<u64>, sett
 }
 
 #[tauri::command]
-pub(crate) fn get_chunk(state: State<AppState>, chunk_index: u32, scan_id: Option<u64>, settings: Option<serde_json::Value>) -> JsonResult {
+pub(crate) fn get_chunk(
+    state: State<AppState>,
+    chunk_index: u32,
+    scan_id: Option<u64>,
+    settings: Option<serde_json::Value>,
+) -> JsonResult {
     if !scan_id_matches(&state, scan_id) {
         return JsonResult::err("Scan id is stale");
     }
@@ -816,7 +1024,12 @@ pub(crate) fn get_chunk(state: State<AppState>, chunk_index: u32, scan_id: Optio
 /// `loadChunk` hands the UI. Used by the frontend when a node's children have
 /// not been received in any loaded chunk yet.
 #[tauri::command]
-pub(crate) fn get_children(state: State<AppState>, node_index: u32, scan_id: Option<u64>, settings: Option<serde_json::Value>) -> JsonResult {
+pub(crate) fn get_children(
+    state: State<AppState>,
+    node_index: u32,
+    scan_id: Option<u64>,
+    settings: Option<serde_json::Value>,
+) -> JsonResult {
     if !scan_id_matches(&state, scan_id) {
         return JsonResult::err("Scan id is stale");
     }

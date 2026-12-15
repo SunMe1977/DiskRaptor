@@ -138,8 +138,10 @@ function printUsage() {
   console.log("  --list        List all available tests");
   console.log("  --quick       Run a quick subset (scan, welcome, menus)");
   console.log("  --timeout N   Per-test timeout in seconds (default: 180)");
-  console.log("  --parallel [N] Run tests concurrently with N workers (default 4).");
-  console.log("                 Each test uses its own app instance + CDP port.");
+  console.log("  --parallel [N] Run tests concurrently with N workers (default 4,");
+  console.log("                 also the default when no flag is given). Each test uses");
+  console.log("                 its own app instance + CDP port.");
+  console.log("  --sequential   Run tests one at a time (also forced for one test).");
   console.log();
   console.log("Examples:");
   console.log("  node run_tests.mjs                         # Run all tests");
@@ -182,6 +184,9 @@ async function main() {
       "test_tree_ui.mjs",
       "test_galaxy_ui.mjs",
       "test_smart_ui.mjs",
+      "test_scan_trash_ui.mjs",
+      "test_diagram_jump_ui.mjs",
+      "test_trash_roundtrip_ui.mjs",
     ]);
     testList = ALL_TESTS.filter(t => quickFiles.has(t.file));
     console.log(`Quick mode: running ${testList.length} smoke tests\n`);
@@ -220,12 +225,19 @@ async function main() {
   const parIdx = args.indexOf("--parallel");
   const parArg = parIdx !== -1 ? args[parIdx + 1] : undefined;
   const parEq = args.find(a => a.startsWith("--parallel="));
-  const parallelism = parIdx !== -1
-    ? (parEq ? parseInt(parEq.split("=")[1], 10)
-       : (parArg && !parArg.startsWith("--") ? parseInt(parArg, 10) : 4))
-    : 1;
-  const workers = Number.isFinite(parallelism) && parallelism > 1 ? Math.floor(parallelism) : 1;
-  if (parIdx !== -1 && workers < 2) {
+  const envWorkers = parseInt(process.env.DISKRAPTOR_TEST_WORKERS || "", 10);
+  // Parallel is the default (each test already gets its own app instance and
+  // CDP port); --sequential opts back out. A single named test always runs
+  // sequentially so it never triggers the parallel stale-app kill sweep.
+  const parallelism = args.includes("--sequential")
+    ? 1
+    : parEq ? parseInt(parEq.split("=")[1], 10)
+    : parIdx !== -1 ? (parArg && !parArg.startsWith("--") ? parseInt(parArg, 10) : 4)
+    : Number.isFinite(envWorkers) && envWorkers > 0 ? envWorkers
+    : 4;
+  const workers = Number.isFinite(parallelism) && parallelism > 1 && testList.length > 1
+    ? Math.floor(parallelism) : 1;
+  if (parIdx !== -1 && workers < 2 && testList.length > 1) {
     console.log("Note: --parallel needs N >= 2; running tests sequentially.");
   }
 

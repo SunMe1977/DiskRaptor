@@ -135,6 +135,38 @@
       .replace(/>/g, "&gt;");
   }
 
+  // Safe-DOM helpers (window.DR): prefer textContent / createElement over
+  // innerHTML so file names and paths can never inject markup. `el` builds
+  // a node from a tag, an attrs object (class, style, title, data-* via
+  // setAttribute for any other key) and child nodes/strings.
+  function clearEl(node) {
+    if (node) node.replaceChildren();
+  }
+  function setText(node, value) {
+    if (node) node.textContent = value == null ? "" : String(value);
+  }
+  function makeEl(tag, attrs, children) {
+    const node = document.createElement(tag);
+    if (attrs) {
+      for (const key of Object.keys(attrs)) {
+        const value = attrs[key];
+        if (value == null) continue;
+        if (key === "class") node.className = String(value);
+        else if (key === "text") node.textContent = String(value);
+        else if (key === "style") node.style.cssText = String(value);
+        else node.setAttribute(key, String(value));
+      }
+    }
+    if (children) {
+      for (const child of Array.isArray(children) ? children : [children]) {
+        if (child == null) continue;
+        node.appendChild(typeof child === "string" ? document.createTextNode(child) : child);
+      }
+    }
+    return node;
+  }
+  window.DR = { esc: escHtml, clear: clearEl, text: setText, el: makeEl };
+
   window.fmtSize = fmtSize;
   window.fmtSpeed = fmtSpeed;
   window.debounce = debounce;

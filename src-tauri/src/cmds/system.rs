@@ -3,10 +3,19 @@
 //! (`silent_command`, `run_output`, `win_powershell`, `in_mac_sandbox`) that
 //! sibling modules (smart, trash) use.
 use crate::cmds::path_ops::validate_system_path;
-use crate::{JsonResult, state::DiskRaptorError};
+use crate::scanner::tree::format_size;
 #[cfg(target_os = "windows")]
 use crate::trash;
-use crate::scanner::tree::format_size;
+use crate::{state::DiskRaptorError, JsonResult};
+
+mod uninstall;
+pub(crate) mod updates;
+
+#[allow(unused_imports)]
+use uninstall::*;
+pub(crate) use updates::run_app_update;
+#[allow(unused_imports)]
+use updates::*;
 
 /// Recursively calculate directory size.
 pub(crate) fn dir_size(path: &std::path::Path) -> u64 {
@@ -34,13 +43,14 @@ pub(crate) fn dir_size(path: &std::path::Path) -> u64 {
 /// them; `CREATE_NO_WINDOW` suppresses that. Only needed on macOS/Linux now â€”
 /// every Windows code path uses native APIs.
 #[cfg(not(target_os = "windows"))]
+#[allow(dead_code)] // shared helper kept for sibling modules (smart/trash)
 pub(crate) fn silent_command(cmd: &str) -> std::process::Command {
     std::process::Command::new(cmd)
 }
 
 #[cfg(not(target_os = "windows"))]
 pub(crate) fn run_output(cmd: &str, args: &[&str]) -> Option<String> {
-    let out = silent_command(cmd).args(args).output().ok()?;
+    let out = crate::proc::run_bounded_output(cmd, args, &[], std::time::Duration::from_secs(60))?;
     if out.status.success() {
         Some(String::from_utf8_lossy(&out.stdout).to_string())
     } else {
@@ -52,13 +62,19 @@ pub(crate) fn run_output(cmd: &str, args: &[&str]) -> Option<String> {
 /// fallback for disk enumeration. Never shows a console/DOS window.
 #[cfg(target_os = "windows")]
 pub(crate) fn win_powershell(script: &str) -> Option<String> {
-    use std::os::windows::process::CommandExt;
-    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-    let out = std::process::Command::new("powershell.exe")
-        .creation_flags(CREATE_NO_WINDOW)
-        .args(["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", script])
-        .output()
-        .ok()?;
+    let out = crate::proc::run_bounded_output(
+        "powershell.exe",
+        &[
+            "-NoProfile",
+            "-NonInteractive",
+            "-ExecutionPolicy",
+            "Bypass",
+            "-Command",
+            script,
+        ],
+        &[],
+        std::time::Duration::from_secs(120),
+    )?;
     if out.status.success() {
         Some(String::from_utf8_lossy(&out.stdout).to_string())
     } else {
@@ -102,9 +118,13 @@ pub(crate) fn pick_directory(app: tauri::AppHandle) -> JsonResult {
 pub(crate) fn get_trash_path() -> JsonResult {
     let path = {
         #[cfg(target_os = "macos")]
-        { dirs::home_dir().map(|h| h.join(".Trash")) }
+        {
+            dirs::home_dir().map(|h| h.join(".Trash"))
+        }
         #[cfg(target_os = "linux")]
-        { dirs::home_dir().map(|h| h.join(".local/share/Trash/files")) }
+        {
+            dirs::home_dir().map(|h| h.join(".local/share/Trash/files"))
+        }
         #[cfg(target_os = "windows")]
         {
             // Only the current user's recycle bin â€” scanning the $Recycle.Bin
@@ -113,7 +133,9 @@ pub(crate) fn get_trash_path() -> JsonResult {
             trash::current_user_recycle_bin()
         }
         #[cfg(not(any(target_os = "macos", target_os = "linux", target_os = "windows")))]
-        { dirs::home_dir().map(|h| h.join(".Trash")) }
+        {
+            dirs::home_dir().map(|h| h.join(".Trash"))
+        }
     };
     match path {
         Some(p) => JsonResult::ok(serde_json::Value::String(p.to_string_lossy().to_string())),
@@ -126,21 +148,28 @@ pub(crate) fn list_drives() -> JsonResult {
     let Ok(disks_list) = sysinfo::Disks::new_with_refreshed_list() else {
         return JsonResult::err("Failed to enumerate disks");
     };
-    let disks: Vec<serde_json::Value> = disks_list.iter().map(|d| {
-        let mount = d.mount_point().to_string_lossy().to_string();
-        let total = d.total_space();
-        let free = d.available_space();
-        let used = total.saturating_sub(free);
-        let pct = if total > 0 { (used as f64 / total as f64 * 100.0).round() as u64 } else { 0 };
-        let label = d.name().to_string_lossy().to_string();
-        serde_json::json!({
-            "path": mount, "name": if label.is_empty() { mount.clone() } else { label },
-            "total_bytes": total, "free_bytes": free, "used_bytes": used,
-            "percentFull": pct, "usage_pct": pct, "type": "local",
-            // legacy aliases used by some callers
-            "total": total, "free": free, "used": used,
+    let disks: Vec<serde_json::Value> = disks_list
+        .iter()
+        .map(|d| {
+            let mount = d.mount_point().to_string_lossy().to_string();
+            let total = d.total_space();
+            let free = d.available_space();
+            let used = total.saturating_sub(free);
+            let pct = if total > 0 {
+                (used as f64 / total as f64 * 100.0).round() as u64
+            } else {
+                0
+            };
+            let label = d.name().to_string_lossy().to_string();
+            serde_json::json!({
+                "path": mount, "name": if label.is_empty() { mount.clone() } else { label },
+                "total_bytes": total, "free_bytes": free, "used_bytes": used,
+                "percentFull": pct, "usage_pct": pct, "type": "local",
+                // legacy aliases used by some callers
+                "total": total, "free": free, "used": used,
+            })
         })
-    }).collect();
+        .collect();
     JsonResult::ok(serde_json::json!(disks))
 }
 
@@ -172,16 +201,22 @@ pub(crate) async fn list_downloads_candidates() -> JsonResult {
             for entry in rd.flatten() {
                 let path = entry.path();
                 let Ok(meta) = entry.metadata() else { continue };
-                if !meta.is_file() { continue; }
+                if !meta.is_file() {
+                    continue;
+                }
                 let size = meta.len();
-                let modified = meta.modified().ok()
+                let modified = meta
+                    .modified()
+                    .ok()
                     .and_then(|m| m.duration_since(std::time::UNIX_EPOCH).ok())
                     .map(|d| d.as_secs())
                     .unwrap_or(now);
                 let age_days = (now.saturating_sub(modified)) / 86400;
                 let name = entry.file_name().to_string_lossy().to_string();
                 let (is_temp, is_old, is_large) = classify_download(&name, size, age_days);
-                if !is_temp && !is_old && !is_large { continue; }
+                if !is_temp && !is_old && !is_large {
+                    continue;
+                }
                 files.push(serde_json::json!({
                     "name": name,
                     "path": path.to_string_lossy(),
@@ -195,7 +230,10 @@ pub(crate) async fn list_downloads_candidates() -> JsonResult {
             }
         }
         files.sort_by(|a, b| {
-            b["size"].as_u64().unwrap_or(0).cmp(&a["size"].as_u64().unwrap_or(0))
+            b["size"]
+                .as_u64()
+                .unwrap_or(0)
+                .cmp(&a["size"].as_u64().unwrap_or(0))
         });
         JsonResult::ok(serde_json::json!({
             "path": dl.to_string_lossy(),
@@ -221,11 +259,17 @@ pub(crate) fn list_volumes_via_sysinfo() -> Vec<serde_json::Value> {
     let mut out = Vec::new();
     for d in disks_list.iter() {
         let mount = d.mount_point().to_string_lossy().to_string();
-        if mount.is_empty() { continue; }
+        if mount.is_empty() {
+            continue;
+        }
         let total = d.total_space();
         let free = d.available_space();
         let used = total.saturating_sub(free);
-        let pct = if total > 0 { (used as f64 / total as f64 * 100.0).round() as u64 } else { 0 };
+        let pct = if total > 0 {
+            (used as f64 / total as f64 * 100.0).round() as u64
+        } else {
+            0
+        };
         let label = d.name().to_string_lossy().to_string();
         out.push(serde_json::json!({
             "id": mount.clone(),
@@ -249,7 +293,9 @@ pub(crate) async fn get_dir_stats(path: String) -> JsonResult {
             Err(e) => return JsonResult::err(e.user_message()),
         };
         if !p.is_dir() {
-            return JsonResult::err(DiskRaptorError::InvalidInput("Not a directory".into()).user_message());
+            return JsonResult::err(
+                DiskRaptorError::InvalidInput("Not a directory".into()).user_message(),
+            );
         }
         let mut total_bytes = 0u64;
         let mut files = 0u64;
@@ -582,7 +628,7 @@ pub(crate) fn kill_process(pid: u32) -> JsonResult {
 /// booster" and needs no admin rights for processes the user already owns.
 #[cfg(target_os = "windows")]
 fn trim_process_working_sets() -> usize {
-    use windows::Win32::Foundation::{CloseHandle, BOOL};
+    use windows::Win32::Foundation::CloseHandle;
     use windows::Win32::System::ProcessStatus::{K32EmptyWorkingSet, K32EnumProcesses};
     use windows::Win32::System::Threading::{
         OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SET_QUOTA,
@@ -592,6 +638,7 @@ fn trim_process_working_sets() -> usize {
     let mut pids = vec![0u32; SLOT_COUNT];
     let mut needed: u32 = 0;
     let ok = unsafe {
+        // SAFETY: `pids` has capacity for SLOT_COUNT u32s; the byte count needed is reported via `&mut needed`.
         K32EnumProcesses(
             pids.as_mut_ptr(),
             (SLOT_COUNT * std::mem::size_of::<u32>()) as u32,
@@ -607,15 +654,17 @@ fn trim_process_working_sets() -> usize {
         if pid == 0 {
             continue;
         }
+        // SAFETY: pid comes from the EnumProcesses snapshot; only QUERY_LIMITED_INFORMATION|SET_QUOTA rights are requested, and the handle is closed on every path below.
         let handle = unsafe {
             OpenProcess(
                 PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_SET_QUOTA,
-                BOOL(0),
+                false,
                 pid,
             )
         };
         let Ok(handle) = handle else { continue };
         unsafe {
+            // SAFETY: `handle` is the live OpenProcess handle checked immediately above.
             if K32EmptyWorkingSet(handle).as_bool() {
                 trimmed += 1;
             }
@@ -936,527 +985,6 @@ pub(crate) async fn check_app_updates() -> JsonResult {
     .unwrap_or_else(|e| JsonResult::err(format!("Update check failed: {e}")))
 }
 
-/// Parse the table printed by `winget list --upgrade-available`.
-///
-/// Columns are located from the header line (Name / Id / Version / Available /
-/// Source); the dashed separator line below it is the anchor. Long names may
-/// wrap onto a continuation line with an empty Id column, which is appended to
-/// the previous entry.
-#[cfg(target_os = "windows")]
-fn parse_winget_upgrades(text: &str) -> Vec<serde_json::Value> {
-    let lines: Vec<&str> = text.lines().collect();
-    let sep = lines.iter().position(|line| {
-        let t = line.trim();
-        t.len() >= 20 && t.chars().all(|c| c == '-')
-    });
-    let Some(sep) = sep else { return Vec::new() };
-    if sep == 0 {
-        return Vec::new();
-    }
-
-    // Column start offsets: beginning of the line or after a run of 2+ spaces.
-    let header: Vec<char> = lines[sep - 1].chars().collect();
-    let mut starts: Vec<usize> = Vec::new();
-    let mut in_word = false;
-    let mut spaces = 0usize;
-    for (idx, ch) in header.iter().enumerate() {
-        if *ch == ' ' {
-            spaces += 1;
-            in_word = false;
-        } else {
-            if !in_word && (idx == 0 || spaces >= 2) {
-                starts.push(idx);
-            }
-            in_word = true;
-            spaces = 0;
-        }
-    }
-    if starts.len() < 4 {
-        return Vec::new();
-    }
-
-    let mut updates: Vec<serde_json::Value> = Vec::new();
-    for line in lines.iter().skip(sep + 1) {
-        if line.trim().is_empty() {
-            continue;
-        }
-        let chars: Vec<char> = line.chars().collect();
-        let field = |k: usize| -> String {
-            let s = starts[k];
-            let e = starts.get(k + 1).copied().unwrap_or(chars.len());
-            if s >= chars.len() {
-                return String::new();
-            }
-            chars[s..e.min(chars.len())]
-                .iter()
-                .collect::<String>()
-                .trim()
-                .to_string()
-        };
-        let name = field(0);
-        let id = field(1);
-        let version = field(2);
-        let available = field(3);
-        let source = field(4);
-
-        if id.is_empty() {
-            // Wrapped name: append to the previous entry.
-            if !name.is_empty() {
-                if let Some(last) = updates.last_mut() {
-                    let old = last["name"].as_str().unwrap_or("").to_string();
-                    last["name"] = serde_json::Value::String(format!("{old} {name}"));
-                }
-            }
-            continue;
-        }
-        if name.is_empty() {
-            continue;
-        }
-        updates.push(serde_json::json!({
-            "name": name,
-            "id": id,
-            "version": version,
-            "available": available,
-            "source": source,
-        }));
-    }
-    updates
-}
-
-/// Upgrade a single application via the platform package manager.
-///
-/// Windows: `winget upgrade --id <id> --exact --silent`. macOS: opens the App
-/// Store updates page or installs a signed Sparkle update. Linux: apt, dnf,
-/// zypper, pacman, flatpak or snap depending on the source. Returns
-/// `{ success, pending?, output? }`; failures reject the IPC call so the UI can
-/// report them.
-#[tauri::command]
-pub(crate) async fn run_app_update(id: String, source: String) -> JsonResult {
-    tauri::async_runtime::spawn_blocking(move || {
-        #[cfg(target_os = "windows")]
-        {
-            use std::os::windows::process::CommandExt;
-            const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-            let mut cmd = std::process::Command::new("winget");
-            cmd.args([
-                "upgrade",
-                "--id",
-                &id,
-                "--exact",
-                "--silent",
-                "--include-unknown",
-                "--accept-package-agreements",
-                "--accept-source-agreements",
-                "--disable-interactivity",
-            ]);
-            let src = source.trim();
-            if !src.is_empty() {
-                cmd.args(["--source", src]);
-            }
-            cmd.creation_flags(CREATE_NO_WINDOW);
-            match cmd.output() {
-                Ok(o) => {
-                    let stdout = String::from_utf8_lossy(&o.stdout).trim().to_string();
-                    let stderr = String::from_utf8_lossy(&o.stderr).trim().to_string();
-                    // winget reports "no applicable update" as a failure exit
-                    // code; for our purposes the package is already current.
-                    let no_update = stdout.to_lowercase().contains("no applicable update")
-                        || stdout.to_lowercase().contains("no available upgrade")
-                        || stdout.to_lowercase().contains("no newer package versions");
-                    if o.status.success() || no_update {
-                        JsonResult::ok(serde_json::json!({
-                            "success": true,
-                            "output": stdout,
-                        }))
-                    } else {
-                        JsonResult::ok(serde_json::json!({
-                            "success": false,
-                            "code": o.status.code(),
-                            "output": stdout,
-                            "error": if stderr.is_empty() { stdout } else { stderr },
-                        }))
-                    }
-                }
-                Err(e) => JsonResult::ok(serde_json::json!({
-                    "success": false,
-                    "error": format!("winget is not available: {e}"),
-                })),
-            }
-        }
-
-        #[cfg(any(target_os = "macos", target_os = "linux"))]
-        {
-            match crate::cmds::apps::platform_run_update(&id, &source) {
-                Ok(data) => JsonResult::ok(data),
-                Err(error) => JsonResult::err(error),
-            }
-        }
-
-        #[cfg(not(any(target_os = "windows", target_os = "macos", target_os = "linux")))]
-        {
-            let _ = (id, source);
-            JsonResult::ok(serde_json::json!({
-                "success": false,
-                "error": "Unsupported platform",
-            }))
-        }
-    })
-    .await
-    .unwrap_or_else(|e| JsonResult::err(format!("Update failed: {e}")))
-}
-
-#[cfg(target_os = "windows")]
-fn win_hidden(cmd: &str, args: &[&str]) -> std::io::Result<std::process::ExitStatus> {
-    use std::os::windows::process::CommandExt;
-    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-    std::process::Command::new(cmd)
-        .creation_flags(CREATE_NO_WINDOW)
-        .args(args)
-        .status()
-}
-
-/// Run PowerShell hidden and capture stdout. Errors include stderr so the UI
-/// can show why an uninstall was rejected instead of silently doing nothing.
-#[cfg(target_os = "windows")]
-fn run_powershell(script: &str) -> Result<String, String> {
-    use std::os::windows::process::CommandExt;
-    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-    let out = std::process::Command::new("powershell.exe")
-        .creation_flags(CREATE_NO_WINDOW)
-        .args([
-            "-NoProfile",
-            "-NonInteractive",
-            "-ExecutionPolicy",
-            "Bypass",
-            "-Command",
-            script,
-        ])
-        .output()
-        .map_err(|e| format!("PowerShell failed to start: {e}"))?;
-    if out.status.success() {
-        Ok(String::from_utf8_lossy(&out.stdout).trim().to_string())
-    } else {
-        let stderr = String::from_utf8_lossy(&out.stderr).trim().to_string();
-        // PowerShell adds multi-line position/category noise; the first line
-        // carries the actual reason and fits the status bar/toast.
-        let first_line = stderr
-            .lines()
-            .find(|line| !line.trim().is_empty())
-            .unwrap_or("")
-            .trim()
-            .to_string();
-        Err(if first_line.is_empty() {
-            format!("PowerShell exit code {:?}", out.status.code())
-        } else {
-            first_line
-        })
-    }
-}
-
-#[cfg(target_os = "windows")]
-fn ps_single_quote(value: &str) -> String {
-    value.replace('\'', "''")
-}
-
-/// Extract the `{GUID}` from an MsiExec UninstallString.
-#[cfg(target_os = "windows")]
-fn msiexec_guid(command: &str) -> Option<String> {
-    let start = command.find('{')?;
-    let rest = &command[start..];
-    let end = rest.find('}')?;
-    let candidate = &rest[..=end];
-    if candidate.len() == 38 && candidate.chars().filter(|c| *c == '-').count() == 4 {
-        Some(candidate.to_string())
-    } else {
-        None
-    }
-}
-
-/// True while the entry is still present. The exact registry key from the list
-/// is preferred: two products can share a DisplayName, and matching by name
-/// would then report a false failure after a successful uninstall.
-#[cfg(target_os = "windows")]
-fn uninstall_entry_exists(registry_key: Option<&str>, name: &str) -> bool {
-    use winreg::enums::*;
-    use winreg::RegKey;
-    if let Some(key_path) = registry_key.filter(|key| !key.is_empty()) {
-        if let Some((hive, path)) = key_path.split_once('\\') {
-            let root = match hive {
-                "HKLM" => RegKey::predef(HKEY_LOCAL_MACHINE),
-                "HKCU" => RegKey::predef(HKEY_CURRENT_USER),
-                _ => return uninstall_entry_exists(None, name),
-            };
-            return root.open_subkey(path).is_ok();
-        }
-    }
-    let target = name.to_lowercase();
-    let roots = [
-        (
-            RegKey::predef(HKEY_LOCAL_MACHINE),
-            r"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall",
-        ),
-        (
-            RegKey::predef(HKEY_LOCAL_MACHINE),
-            r"SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall",
-        ),
-        (
-            RegKey::predef(HKEY_CURRENT_USER),
-            r"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall",
-        ),
-    ];
-    for (root, path) in roots {
-        if let Ok(key) = root.open_subkey(path) {
-            for subkey_name in key.enum_keys().flatten() {
-                if let Ok(subkey) = key.open_subkey(&subkey_name) {
-                    let display: String = subkey.get_value("DisplayName").unwrap_or_default();
-                    if display.to_lowercase() == target {
-                        return true;
-                    }
-                }
-            }
-        }
-    }
-    false
-}
-
-/// Fast installed check via the per-user AppModel package repository. Falls
-/// back to PowerShell when the repository key is unavailable.
-#[cfg(target_os = "windows")]
-fn store_package_in_repository(name: &str) -> Option<bool> {
-    use winreg::enums::*;
-    use winreg::RegKey;
-    let key = RegKey::predef(HKEY_CURRENT_USER)
-        .open_subkey(
-            r"SOFTWARE\Classes\Local Settings\Software\Microsoft\Windows\CurrentVersion\AppModel\Repository\Packages",
-        )
-        .ok()?;
-    let prefix = format!("{name}_");
-    Some(key.enum_keys().flatten().any(|pkg| pkg.starts_with(&prefix)))
-}
-
-#[cfg(target_os = "windows")]
-fn store_app_installed(name: &str) -> bool {
-    if let Some(installed) = store_package_in_repository(name) {
-        return installed;
-    }
-    let script = format!(
-        "if (Get-AppxPackage -Name '{}' -ErrorAction SilentlyContinue) {{ 'yes' }} else {{ 'no' }}",
-        ps_single_quote(name)
-    );
-    matches!(run_powershell(&script), Ok(out) if out.eq_ignore_ascii_case("yes"))
-}
-
-/// Store apps are MSIX packages; Remove-AppxPackage removes them per user and
-/// needs no elevation for normally installed Store apps.
-#[cfg(target_os = "windows")]
-fn uninstall_store_app(name: &str) -> Result<(), String> {
-    let script = format!(
-        "$ErrorActionPreference='Stop'; \
-         $pkgs = Get-AppxPackage -Name '{}' -ErrorAction SilentlyContinue; \
-         if (-not $pkgs) {{ throw 'Store app is not installed' }}; \
-         $pkgs | ForEach-Object {{ Remove-AppxPackage -Package $_.PackageFullName }}",
-        ps_single_quote(name)
-    );
-    run_powershell(&script).map(|_| ())
-}
-
-/// Windows Installer treats 3010/1641 as "removed successfully, reboot
-/// pending". They must not be mistaken for failures.
-#[cfg(target_os = "windows")]
-fn msi_success(code: Option<i32>) -> bool {
-    matches!(code, Some(0) | Some(3010) | Some(1641))
-}
-
-/// MSI: attempt a silent per-user removal first, then retry elevated for
-/// per-machine packages. Without the retry every HKLM app would fail silently.
-#[cfg(target_os = "windows")]
-fn uninstall_msi(guid: &str) -> Result<(), String> {
-    if let Ok(status) = win_hidden("msiexec.exe", &["/x", guid, "/qn", "/norestart"]) {
-        if msi_success(status.code()) {
-            return Ok(());
-        }
-    }
-    let script = format!(
-        "$p = Start-Process -FilePath 'msiexec.exe' \
-         -ArgumentList '/x {} /qn /norestart' -Verb RunAs -Wait -PassThru; \
-         if ($p.ExitCode -eq 0 -or $p.ExitCode -eq 3010 -or $p.ExitCode -eq 1641) {{ exit 0 }}; \
-         exit $p.ExitCode",
-        guid
-    );
-    run_powershell(&script).map(|_| ())
-}
-
-/// Split `"C:\path\app.exe" /arg` into the executable and its arguments.
-#[cfg(target_os = "windows")]
-fn split_uninstall_command(command: &str) -> Option<(String, String)> {
-    let trimmed = command.trim();
-    if trimmed.is_empty() {
-        return None;
-    }
-    if let Some(stripped) = trimmed.strip_prefix('"') {
-        let end = stripped.find('"')?;
-        Some((
-            stripped[..end].to_string(),
-            stripped[end + 1..].trim().to_string(),
-        ))
-    } else {
-        let end = trimmed
-            .find(char::is_whitespace)
-            .unwrap_or(trimmed.len());
-        Some((trimmed[..end].to_string(), trimmed[end..].trim().to_string()))
-    }
-}
-
-#[cfg(target_os = "windows")]
-fn contains_ascii(haystack: &[u8], needle: &[u8]) -> bool {
-    !needle.is_empty() && haystack.windows(needle.len()).any(|part| part == needle)
-}
-
-#[cfg(target_os = "windows")]
-fn contains_utf16(haystack: &[u8], needle: &str) -> bool {
-    let encoded: Vec<u8> = needle
-        .encode_utf16()
-        .flat_map(|unit| unit.to_le_bytes())
-        .collect();
-    contains_ascii(haystack, &encoded)
-}
-
-#[cfg(target_os = "windows")]
-fn read_file_prefix(path: &str, limit: u64) -> Option<Vec<u8>> {
-    use std::io::Read;
-    let file = std::fs::File::open(path).ok()?;
-    let mut data = Vec::new();
-    file.take(limit).read_to_end(&mut data).ok()?;
-    Some(data)
-}
-
-/// NsisMultiUser keeps the install directory in an unsuffixed key
-/// (`...\Uninstall\App`) while the per-user uninstall entry lives under
-/// `...\Uninstall\App (current user)`. Some installers fail to write the
-/// base key; the uninstaller then reports "no installation" and exits 0
-/// without removing anything. Repair that metadata before launching it.
-#[cfg(target_os = "windows")]
-fn repair_nsis_current_user_install_key(registry_key: &str, command: &str) {
-    use winreg::enums::*;
-    use winreg::RegKey;
-
-    let Some((hive, path)) = registry_key.split_once('\\') else {
-        return;
-    };
-    if !hive.eq_ignore_ascii_case("HKCU") {
-        return;
-    }
-    let Some(base_path) = path.strip_suffix(" (current user)") else {
-        return;
-    };
-    if base_path.is_empty() || !base_path.to_ascii_lowercase().contains("\\uninstall\\") {
-        return;
-    }
-    let Some((exe, _)) = split_uninstall_command(command) else {
-        return;
-    };
-    // The NSIS signature is in the PE manifest near the start. Avoid reading
-    // large installers in full just to identify the framework.
-    let Some(data) = read_file_prefix(&exe, 1024 * 1024) else {
-        return;
-    };
-    if !contains_ascii(&data, b"Nullsoft Install System") && !contains_ascii(&data, b"NSIS") {
-        return;
-    }
-    let Some(dir) = std::path::Path::new(&exe).parent() else {
-        return;
-    };
-    let dir = dir.to_string_lossy().trim_end_matches('\\').to_string();
-    if dir.is_empty() {
-        return;
-    }
-    let root = RegKey::predef(HKEY_CURRENT_USER);
-    let Ok((key, _)) = root.create_subkey(base_path) else {
-        return;
-    };
-    let existing: String = key.get_value("InstallLocation").unwrap_or_default();
-    if existing.trim().is_empty() {
-        let _ = key.set_value("InstallLocation", &dir);
-    }
-}
-
-/// Many uninstallers only remove anything in their quiet mode. The registry
-/// often has no QuietUninstallString (DBeaver is one example), so detect the
-/// common installer frameworks from the uninstaller binary and add the flag.
-#[cfg(target_os = "windows")]
-fn add_silent_switch(command: &str) -> String {
-    let lower = command.to_ascii_lowercase();
-    let already_quiet = lower.split_whitespace().any(|arg| {
-        matches!(
-            arg,
-            "/s" | "/silent" | "/verysilent" | "/quiet" | "-q" | "--silent"
-        )
-    });
-    if already_quiet {
-        return command.to_string();
-    }
-    let Some((exe, _args)) = split_uninstall_command(command) else {
-        return command.to_string();
-    };
-    let Ok(data) = std::fs::read(&exe) else {
-        return command.to_string();
-    };
-    if contains_ascii(&data, b"Nullsoft Install System") || contains_ascii(&data, b"NSIS") {
-        return format!("{command} /S");
-    }
-    if contains_ascii(&data, b"Inno Setup") || contains_utf16(&data, "Inno Setup") {
-        return format!("{command} /VERYSILENT /SUPPRESSMSGBOXES /NORESTART");
-    }
-    if contains_ascii(&data, b"install4j") || contains_utf16(&data, "install4j") {
-        return format!("{command} -q");
-    }
-    command.to_string()
-}
-
-#[cfg(target_os = "windows")]
-fn uninstall_command(command: &str) -> Result<(), String> {
-    use std::os::windows::process::CommandExt;
-    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-    let command = add_silent_switch(command);
-    // raw_arg is required here: std quoting would turn `"C:\...\app.exe" /S`
-    // into a string cmd.exe cannot resolve.
-    match std::process::Command::new("cmd.exe")
-        .creation_flags(CREATE_NO_WINDOW)
-        .raw_arg(format!("/C {command}"))
-        .status()
-    {
-        Ok(status) if status.success() || msi_success(status.code()) => Ok(()),
-        Ok(status) => Err(format!("Uninstaller exited with code {:?}", status.code())),
-        Err(e) => Err(format!("Failed to execute uninstaller: {e}")),
-    }
-}
-
-/// Run only the uninstaller elevated, so the rest of DiskRaptor keeps its
-/// state. Windows shows the normal UAC prompt.
-#[cfg(target_os = "windows")]
-fn uninstall_command_elevated(command: &str) -> Result<(), String> {
-    let command = add_silent_switch(command);
-    let Some((exe, args)) = split_uninstall_command(&command) else {
-        return Err("Could not parse the uninstall command.".to_string());
-    };
-    if !std::path::Path::new(&exe).is_file() {
-        return Err(format!("Uninstaller not found: {exe}"));
-    }
-    let arguments = if args.is_empty() {
-        String::new()
-    } else {
-        format!(" -ArgumentList '{}'", ps_single_quote(&args))
-    };
-    let script = format!(
-        "$p = Start-Process -FilePath '{}'{} -Verb RunAs -Wait -PassThru; \
-         if ($p.ExitCode -eq 0 -or $p.ExitCode -eq 3010 -or $p.ExitCode -eq 1641) {{ exit 0 }}; \
-         exit $p.ExitCode",
-        ps_single_quote(&exe),
-        arguments
-    );
-    run_powershell(&script).map(|_| ())
-}
-
 /// Uninstall an app and verify that it actually disappeared. Store apps use
 /// Remove-AppxPackage, MSI entries are run silently (elevated when required),
 /// and everything else uses QuietUninstallString/UninstallString.
@@ -1615,7 +1143,7 @@ pub(crate) fn install_update(url: String, app: tauri::AppHandle) -> JsonResult {
         if !(file_name.ends_with(".exe") || file_name.ends_with(".msi")) {
             return JsonResult::err("Refusing non-installer update file");
         }
-        std::thread::spawn(move || {
+        let _ = crate::proc::spawn_guarded("update-download", move || {
             // Download first (blocking, generous timeout for big installers).
             let config = ureq::Agent::config_builder()
                 .timeout_global(Some(std::time::Duration::from_secs(300)))
@@ -1676,7 +1204,7 @@ pub(crate) fn request_permissions(path: Option<String>) -> JsonResult {
             if !protected.is_empty() {
                 // Spawn so the IPC call returns instantly; the prompts appear
                 // as soon as the system processes the accesses.
-                std::thread::spawn(move || {
+                let _ = crate::proc::spawn_guarded("request-permissions", move || {
                     for d in protected {
                         let _ = std::fs::read_dir(&d);
                     }
@@ -1709,7 +1237,7 @@ pub(crate) fn check_admin_needed(_path: String) -> JsonResult {
 pub(crate) fn restart_as_admin(_device_id: String) -> JsonResult {
     #[cfg(target_os = "windows")]
     {
-        use windows::core::{PCWSTR, w};
+        use windows::core::{w, PCWSTR};
         use windows::Win32::UI::Shell::ShellExecuteW;
         use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
         if let Ok(exe) = std::env::current_exe() {
@@ -1720,13 +1248,14 @@ pub(crate) fn restart_as_admin(_device_id: String) -> JsonResult {
             let params = format!("--smart-scan {}", _device_id.trim());
             let wide_params: Vec<u16> = params.encode_utf16().chain(std::iter::once(0)).collect();
             unsafe {
+                // SAFETY: verb/params are NUL-terminated UTF-16 owned by this scope for the duration of the call.
                 ShellExecuteW(
                     None,
                     w!("runas"),
                     PCWSTR(wide.as_ptr()),
                     PCWSTR(wide_params.as_ptr()),
                     None,
-                    SW_SHOWNORMAL.0 as i32,
+                    SW_SHOWNORMAL,
                 );
             }
             std::process::exit(0);
@@ -1825,8 +1354,7 @@ mod tests {
             .expect("clock")
             .as_millis();
         let suffix = format!("DiskRaptorTest-{}-{stamp}", std::process::id());
-        let base_rel =
-            format!(r"Software\Microsoft\Windows\CurrentVersion\Uninstall\{suffix}");
+        let base_rel = format!(r"Software\Microsoft\Windows\CurrentVersion\Uninstall\{suffix}");
         let user_rel = format!("{base_rel} (current user)");
 
         let root = RegKey::predef(HKEY_CURRENT_USER);
@@ -1852,5 +1380,3 @@ mod tests {
         let _ = root.delete_subkey_all(&user_rel);
     }
 }
-
-

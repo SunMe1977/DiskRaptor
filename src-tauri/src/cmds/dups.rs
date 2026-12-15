@@ -1,8 +1,8 @@
 //! Duplicate-file scanner commands. The heavy lifting (size-grouping â†’ head
 //! hash â†’ full-hash verification) lives in `scanner::duplicates`; these commands
 //! drive it with progress phases and cancellation.
-use crate::{AppState, JsonResult, scanner};
 use crate::scanner::tree::format_size;
+use crate::{scanner, AppState, JsonResult};
 use rayon::prelude::*;
 use std::sync::atomic::Ordering;
 use tauri::{Manager, State};
@@ -46,7 +46,12 @@ where
 type Candidate = (std::path::PathBuf, u64, Option<std::time::SystemTime>);
 
 /// A hashed candidate: `((bytes_read, hash), path, length, mtime)`.
-type HashedCandidate = ((u64, u64), std::path::PathBuf, u64, Option<std::time::SystemTime>);
+type HashedCandidate = (
+    (u64, u64),
+    std::path::PathBuf,
+    u64,
+    Option<std::time::SystemTime>,
+);
 
 /// Verify one head-hash candidate against its full content.
 /// Returns the full-hash grouping key `(file_size, full_hash)`, or `None` when
@@ -97,7 +102,11 @@ impl Drop for ResetDupRunning {
 #[tauri::command]
 pub(crate) fn find_duplicates(path: String, app: tauri::AppHandle) -> JsonResult {
     let st = app.state::<AppState>();
-    if st.dup.running.swap(true, std::sync::atomic::Ordering::Acquire) {
+    if st
+        .dup
+        .running
+        .swap(true, std::sync::atomic::Ordering::Acquire)
+    {
         return JsonResult::err("Duplicate scan already running");
     }
     st.dup.cancelled.store(false, Ordering::Release);
@@ -108,149 +117,168 @@ pub(crate) fn find_duplicates(path: String, app: tauri::AppHandle) -> JsonResult
     *st.dup.wasted_bytes.lock() = 0;
 
     let handle = app.clone();
-    let spawned = std::thread::Builder::new().name("dup-scan".into()).spawn(move || {
-        // Drop guard resets `running` even if this thread panics or exits early.
-        let _reset = ResetDupRunning { app: handle.clone() };
-        let st = handle.state::<AppState>();
-        const FILE_CAP: u64 = 200_000;
-
-        // Phase 1: collect files grouped by size. Each entry also keeps the
-        // metadata snapshot (length + mtime) used in phase 3 to detect a
-        // concurrent change *without* re-reading files whose head hash already
-        // covered the whole file. jwalk parallelizes the directory I/O.
-        let mut by_size: std::collections::HashMap<u64, Vec<Candidate>> =
-            std::collections::HashMap::new();
-        let mut scanned: u64 = 0;
-        // Throttle the "currently examined file" progress string: a lock + String
-        // allocation per file is pure overhead for a value the UI polls at ~1 Hz.
-        let mut last_file_update = std::time::Instant::now();
-        let mut last_file_at: u64 = 0;
-        for entry in jwalk::WalkDir::new(&path).into_iter() {
-            let e = match entry {
-                Ok(e) => e,
-                Err(_) => continue,
+    let spawned = std::thread::Builder::new()
+        .name("dup-scan".into())
+        .spawn(move || {
+            // Drop guard resets `running` even if this thread panics or exits early.
+            let _reset = ResetDupRunning {
+                app: handle.clone(),
             };
-            if st.dup.cancelled.load(Ordering::Relaxed) {
-                break;
-            }
-            if !e.file_type().is_file() {
-                continue;
-            }
-            let meta = match e.metadata() {
-                Ok(m) => m,
-                Err(_) => continue,
-            };
-            scanned += 1;
-            st.dup.files_scanned.store(scanned, Ordering::Relaxed);
-            if scanned - last_file_at >= 1000 || last_file_update.elapsed().as_millis() >= 100 {
-                *st.dup.current_file.lock() = e.path().to_string_lossy().to_string();
-                last_file_at = scanned;
-                last_file_update = std::time::Instant::now();
-            }
-            by_size
-                .entry(meta.len())
-                .or_default()
-                .push((e.path().to_path_buf(), meta.len(), meta.modified().ok()));
-            if scanned >= FILE_CAP {
-                break;
-            }
-        }
+            let st = handle.state::<AppState>();
+            const FILE_CAP: u64 = 200_000;
 
-        // Phase 2: head-hash every candidate file in parallel. Candidates are
-        // flattened out of the same-size groups first so a single dominant
-        // group (e.g. thousands of identically-sized logs) cannot starve the
-        // rayon pool by occupying one whole task.
-        st.dup.phase.store(2, Ordering::Relaxed);
-        let cancelled = &st.dup.cancelled;
-        let files_scanned = &st.dup.files_scanned;
-        let current_file = &st.dup.current_file;
-        let candidates: Vec<Candidate> = by_size
-            .into_values()
-            .filter(|g| g.len() >= 2)
-            .flatten()
-            .collect();
-        let hash_pool = duplicate_hash_pool().ok();
-        let hashed: Vec<HashedCandidate> = install_on(hash_pool.as_ref(), || candidates
-                .into_par_iter()
-                .filter_map(|(p, len0, mtime0)| {
-                    if cancelled.load(Ordering::Relaxed) {
-                        return None;
-                    }
-                    let n = files_scanned.fetch_add(1, Ordering::Relaxed) + 1;
-                    if n.is_multiple_of(500) {
-                        *current_file.lock() = p.to_string_lossy().to_string();
-                    }
-                    let (bytes, hash) =
-                        scanner::duplicates::hash_file_head(&p, scanner::duplicates::HEAD_HASH_BYTES);
-                    Some(((bytes, hash), p, len0, mtime0))
-                })
-                .collect());
-        let mut by_hash: std::collections::HashMap<(u64, u64), Vec<Candidate>> =
-            std::collections::HashMap::new();
-        for ((bytes_read, hash), p, len0, mtime0) in hashed {
-            by_hash.entry((bytes_read, hash)).or_default().push((p, len0, mtime0));
-        }
-
-        // Phase 3: full verification of head-hash groups (parallel per group),
-        // then build the result groups.
-        st.dup.phase.store(3, Ordering::Relaxed);
-        let mut groups = Vec::new();
-        let mut wasted: u64 = 0;
-        for ((bytes_read, head_hash), files) in by_hash {
-            if files.len() < 2 {
-                continue;
-            }
-            // Full stream-hash each candidate in parallel: only files with
-            // identical full content are true duplicates. Files that changed
-            // while scanning are excluded so we never suggest deleting them.
-            let verified: Vec<(std::path::PathBuf, (u64, u64))> = install_on(hash_pool.as_ref(), || files
-                .into_par_iter()
-                .filter_map(|(p, len0, mtime0)| {
-                    if cancelled.load(Ordering::Relaxed) {
-                        return None;
-                    }
-                    let key = verify_candidate(bytes_read, head_hash, &p, len0, mtime0)?;
-                    Some((p, key))
-                })
-                .collect());
-            let mut by_full: std::collections::HashMap<(u64, u64), Vec<std::path::PathBuf>> =
+            // Phase 1: collect files grouped by size. Each entry also keeps the
+            // metadata snapshot (length + mtime) used in phase 3 to detect a
+            // concurrent change *without* re-reading files whose head hash already
+            // covered the whole file. jwalk parallelizes the directory I/O.
+            let mut by_size: std::collections::HashMap<u64, Vec<Candidate>> =
                 std::collections::HashMap::new();
-            for (p, h) in verified {
-                by_full.entry(h).or_default().push(p);
-            }
-            for ((file_size, _fh), dup_files) in by_full {
-                if dup_files.len() < 2 {
+            let mut scanned: u64 = 0;
+            // Throttle the "currently examined file" progress string: a lock + String
+            // allocation per file is pure overhead for a value the UI polls at ~1 Hz.
+            let mut last_file_update = std::time::Instant::now();
+            let mut last_file_at: u64 = 0;
+            for entry in jwalk::WalkDir::new(&path).into_iter() {
+                let e = match entry {
+                    Ok(e) => e,
+                    Err(_) => continue,
+                };
+                if st.dup.cancelled.load(Ordering::Relaxed) {
+                    break;
+                }
+                if !e.file_type().is_file() {
                     continue;
                 }
-                // `bytes_read` is only the head-hash length for large files.
-                // The verified full-hash key carries the real file size.
-                let wasted_g = file_size * (dup_files.len() as u64 - 1);
-                wasted += wasted_g;
-                let paths: Vec<String> = dup_files
-                    .iter()
-                    .map(|p| p.to_string_lossy().to_string())
-                    .collect();
-                groups.push(serde_json::json!({
-                    "count": dup_files.len(),
-                    "size": file_size,
-                    "sizeHuman": format_size(file_size),
-                    "wasted": wasted_g,
-                    "wastedHuman": format_size(wasted_g),
-                    "files": paths,
-                }));
+                let meta = match e.metadata() {
+                    Ok(m) => m,
+                    Err(_) => continue,
+                };
+                scanned += 1;
+                st.dup.files_scanned.store(scanned, Ordering::Relaxed);
+                if scanned - last_file_at >= 1000 || last_file_update.elapsed().as_millis() >= 100 {
+                    *st.dup.current_file.lock() = e.path().to_string_lossy().to_string();
+                    last_file_at = scanned;
+                    last_file_update = std::time::Instant::now();
+                }
+                by_size.entry(meta.len()).or_default().push((
+                    e.path().to_path_buf(),
+                    meta.len(),
+                    meta.modified().ok(),
+                ));
+                if scanned >= FILE_CAP {
+                    break;
+                }
             }
-        }
-        groups.sort_by(|a, b| {
-            b["wasted"].as_u64().unwrap_or(0).cmp(&a["wasted"].as_u64().unwrap_or(0))
+
+            // Phase 2: head-hash every candidate file in parallel. Candidates are
+            // flattened out of the same-size groups first so a single dominant
+            // group (e.g. thousands of identically-sized logs) cannot starve the
+            // rayon pool by occupying one whole task.
+            st.dup.phase.store(2, Ordering::Relaxed);
+            let cancelled = &st.dup.cancelled;
+            let files_scanned = &st.dup.files_scanned;
+            let current_file = &st.dup.current_file;
+            let candidates: Vec<Candidate> = by_size
+                .into_values()
+                .filter(|g| g.len() >= 2)
+                .flatten()
+                .collect();
+            let hash_pool = duplicate_hash_pool().ok();
+            let hashed: Vec<HashedCandidate> = install_on(hash_pool.as_ref(), || {
+                candidates
+                    .into_par_iter()
+                    .filter_map(|(p, len0, mtime0)| {
+                        if cancelled.load(Ordering::Relaxed) {
+                            return None;
+                        }
+                        let n = files_scanned.fetch_add(1, Ordering::Relaxed) + 1;
+                        if n.is_multiple_of(500) {
+                            *current_file.lock() = p.to_string_lossy().to_string();
+                        }
+                        let (bytes, hash) = scanner::duplicates::hash_file_head(
+                            &p,
+                            scanner::duplicates::HEAD_HASH_BYTES,
+                        );
+                        Some(((bytes, hash), p, len0, mtime0))
+                    })
+                    .collect()
+            });
+            let mut by_hash: std::collections::HashMap<(u64, u64), Vec<Candidate>> =
+                std::collections::HashMap::new();
+            for ((bytes_read, hash), p, len0, mtime0) in hashed {
+                by_hash
+                    .entry((bytes_read, hash))
+                    .or_default()
+                    .push((p, len0, mtime0));
+            }
+
+            // Phase 3: full verification of head-hash groups (parallel per group),
+            // then build the result groups.
+            st.dup.phase.store(3, Ordering::Relaxed);
+            let mut groups = Vec::new();
+            let mut wasted: u64 = 0;
+            for ((bytes_read, head_hash), files) in by_hash {
+                if files.len() < 2 {
+                    continue;
+                }
+                // Full stream-hash each candidate in parallel: only files with
+                // identical full content are true duplicates. Files that changed
+                // while scanning are excluded so we never suggest deleting them.
+                let verified: Vec<(std::path::PathBuf, (u64, u64))> =
+                    install_on(hash_pool.as_ref(), || {
+                        files
+                            .into_par_iter()
+                            .filter_map(|(p, len0, mtime0)| {
+                                if cancelled.load(Ordering::Relaxed) {
+                                    return None;
+                                }
+                                let key =
+                                    verify_candidate(bytes_read, head_hash, &p, len0, mtime0)?;
+                                Some((p, key))
+                            })
+                            .collect()
+                    });
+                let mut by_full: std::collections::HashMap<(u64, u64), Vec<std::path::PathBuf>> =
+                    std::collections::HashMap::new();
+                for (p, h) in verified {
+                    by_full.entry(h).or_default().push(p);
+                }
+                for ((file_size, _fh), dup_files) in by_full {
+                    if dup_files.len() < 2 {
+                        continue;
+                    }
+                    // `bytes_read` is only the head-hash length for large files.
+                    // The verified full-hash key carries the real file size.
+                    let wasted_g = file_size * (dup_files.len() as u64 - 1);
+                    wasted += wasted_g;
+                    let paths: Vec<String> = dup_files
+                        .iter()
+                        .map(|p| p.to_string_lossy().to_string())
+                        .collect();
+                    groups.push(serde_json::json!({
+                        "count": dup_files.len(),
+                        "size": file_size,
+                        "sizeHuman": format_size(file_size),
+                        "wasted": wasted_g,
+                        "wastedHuman": format_size(wasted_g),
+                        "files": paths,
+                    }));
+                }
+            }
+            groups.sort_by(|a, b| {
+                b["wasted"]
+                    .as_u64()
+                    .unwrap_or(0)
+                    .cmp(&a["wasted"].as_u64().unwrap_or(0))
+            });
+            *st.dup.groups.lock() = groups;
+            *st.dup.wasted_bytes.lock() = wasted;
+            // Phase 3 is full-hash verification; only signal completion after the
+            // result vector has been stored, otherwise the UI can fetch an empty
+            // result while a large final group is still being processed.
+            st.dup.phase.store(4, Ordering::Release);
+            // `running` is cleared by the ResetDupRunning drop guard on exit.
         });
-        *st.dup.groups.lock() = groups;
-        *st.dup.wasted_bytes.lock() = wasted;
-        // Phase 3 is full-hash verification; only signal completion after the
-        // result vector has been stored, otherwise the UI can fetch an empty
-        // result while a large final group is still being processed.
-        st.dup.phase.store(4, Ordering::Release);
-        // `running` is cleared by the ResetDupRunning drop guard on exit.
-    });
     if spawned.is_err() {
         // Thread could not be started; undo the running flag we set above.
         st.dup.running.store(false, Ordering::Release);
@@ -285,7 +313,9 @@ pub(crate) fn get_dup_result(
     let start = offset.unwrap_or(0).min(total_groups);
     // A bounded response prevents a single IPC message and DOM update from
     // freezing the WebView on directories with many duplicate groups.
-    let end = start.saturating_add(limit.unwrap_or(100).clamp(1, 500)).min(total_groups);
+    let end = start
+        .saturating_add(limit.unwrap_or(100).clamp(1, 500))
+        .min(total_groups);
     JsonResult::ok(serde_json::json!({
         "groups": &groups[start..end],
         "offset": start,
@@ -344,13 +374,7 @@ mod tests {
             let meta = std::fs::metadata(p).unwrap();
             let (bytes_read, head_hash) = head_of(p);
             assert!(bytes_read < meta.len());
-            let key = verify_candidate(
-                bytes_read,
-                head_hash,
-                p,
-                meta.len(),
-                meta.modified().ok(),
-            );
+            let key = verify_candidate(bytes_read, head_hash, p, meta.len(), meta.modified().ok());
             assert_eq!(key, {
                 let (fsize, fhash, changed) = scanner::duplicates::hash_file_full(p);
                 assert!(!changed);

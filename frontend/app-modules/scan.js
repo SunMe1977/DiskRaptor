@@ -425,24 +425,24 @@ window.app.initScan = function (refs) {
       }
 
       // Clickable "⚠ N errors" badge in the tree header; opens a detail list.
-       function showErrorBadge(errs, summary) {
-         const header = document.querySelector("#tree-panel .panel-header");
-         const old = document.getElementById("scan-error-badge");
-         if (old) old.remove();
-         const badge = document.createElement("button");
-         badge.id = "scan-error-badge";
-         badge.title = (window.__ || function (s) { return s; })("progress.view_errors");
-         badge.style.cssText =
-           "margin-left:8px;padding:3px 9px;font-size:11px;border:1px solid rgba(248,81,73,0.4);border-radius:12px;" +
-           "background:rgba(248,81,73,0.12);color:var(--accent-red);cursor:pointer;flex-shrink:0;font-weight:600;";
-         const total = errs.length;
-         badge.textContent =
-           "\u26A0 " +
-           tKey("error.badge").replace("{count}", total) +
-           (summary && total > 0
-             ? " (P:" + (summary.permission_denied || 0) + " T:" + (summary.timeout || 0) + " I:" + (summary.io_error || 0) + ")"
-             : "");
-         header.appendChild(badge);
+      function showErrorBadge(errs, summary) {
+        const header = document.querySelector("#tree-panel .panel-header");
+        const old = document.getElementById("scan-error-badge");
+        if (old) old.remove();
+        const badge = document.createElement("button");
+        badge.id = "scan-error-badge";
+        badge.title = (window.__ || function (s) { return s; })("progress.view_errors");
+        badge.style.cssText =
+          "margin-left:8px;padding:3px 9px;font-size:11px;border:1px solid rgba(248,81,73,0.4);border-radius:12px;" +
+          "background:rgba(248,81,73,0.12);color:var(--accent-red);cursor:pointer;flex-shrink:0;font-weight:600;";
+        const total = errs.length;
+        badge.textContent =
+          "\u26A0 " +
+          tKey("error.badge").replace("{count}", total) +
+          (summary && total > 0
+            ? " (P:" + (summary.permission_denied || 0) + " T:" + (summary.timeout || 0) + " I:" + (summary.io_error || 0) + ")"
+            : "");
+        header.appendChild(badge);
         badge.addEventListener("click", function () {
           const overlay = document.createElement("div");
           overlay.style.cssText =
@@ -480,7 +480,6 @@ window.app.initScan = function (refs) {
           });
         });
       }
-
       try {
         if (timeoutSecs === null) {
           const savedTimeout = await window.app.getSetting("scan_timeout_secs", 120);
@@ -901,11 +900,12 @@ window.app.initScan = function (refs) {
             const first = String(localizeScanError(timeoutDiagnostic || errs[0]));
             partialMessage = (partialMessage ? partialMessage + " " : "") +
               tKey("status.scan_finished_errors") + first.substring(0, 200);
-            if (window.showToast) {
-              window.showToast(tKey("toast.scan_errors") + first.substring(0, 160), "warning");
-            }
-             const summary = (prog2 && prog2.data && prog2.data.errors_summary) || (prog2 && prog2.errors_summary) || null;
-             showErrorBadge(errs, summary);
+            // Errors are surfaced persistently via the status bar and the
+            // floating ⚠ badge — no transient "permission denied" toast, which
+            // popped up briefly on every scan of a protected/system folder and
+            // visually disturbed the scan window right as results rendered.
+            const summary = (prog2 && prog2.data && prog2.data.errors_summary) || (prog2 && prog2.errors_summary) || null;
+            showErrorBadge(errs, summary);
           }
         } catch (e) { console.debug("[DiskRaptor]", e); }
         if (term === "timed_out" && !timeoutDiagnostic) timeoutDiagnostic = partialMessage;
@@ -1125,6 +1125,9 @@ window.app.initScan = function (refs) {
           tKey("scan.timeout_help") + "\n\n" + localizeScanError(timeoutDiagnostic),
           tKey("scan.retry_timeout").replace("{seconds}", longerTimeout),
           tKey("action.close"),
+          // Docked bottom-right (scan results stay visible) with focus on
+          // the safe Close button, so a stray Enter cannot auto-retry.
+          { anchored: true, initialFocus: "cancel" },
         );
         if (state.isScanning || state.currentScanId !== scanId || state.currentStats !== timedOutStats) return;
         if (retry) {

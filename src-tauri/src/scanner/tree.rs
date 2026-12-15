@@ -108,7 +108,9 @@ impl TreeNodeArena {
     /// Uses a default of 1M if the path can't be probed.
     pub fn with_estimated_capacity(root_path: &str) -> Self {
         let cap = estimate_node_capacity(root_path);
-        Self { nodes: Vec::with_capacity(cap) }
+        Self {
+            nodes: Vec::with_capacity(cap),
+        }
     }
 
     /// Allocate a new node and return its index.
@@ -156,9 +158,8 @@ pub fn available_memory_bytes() -> u64 {
     use std::sync::OnceLock;
     use std::time::{Duration, Instant};
     static CACHE: OnceLock<std::sync::Mutex<(Instant, u64)>> = OnceLock::new();
-    let cache = CACHE.get_or_init(|| {
-        std::sync::Mutex::new((Instant::now() - Duration::from_secs(11), 0))
-    });
+    let cache =
+        CACHE.get_or_init(|| std::sync::Mutex::new((Instant::now() - Duration::from_secs(11), 0)));
     let mut guard = cache.lock().unwrap_or_else(|e| e.into_inner());
     if guard.0.elapsed() >= Duration::from_secs(10) {
         let mut sys = sysinfo::System::new().unwrap();
@@ -175,7 +176,11 @@ pub fn check_memory_pressure(threshold_mb: u64) -> anyhow::Result<()> {
     let avail = available_memory_bytes();
     let threshold = threshold_mb * 1024 * 1024;
     if avail < threshold {
-        anyhow::bail!("Memory pressure: only {} MB available, need at least {} MB", avail / 1024 / 1024, threshold_mb)
+        anyhow::bail!(
+            "Memory pressure: only {} MB available, need at least {} MB",
+            avail / 1024 / 1024,
+            threshold_mb
+        )
     } else {
         Ok(())
     }
@@ -256,7 +261,13 @@ impl<'a> BorrowedChunk<'a> {
         start_index: u32,
         nodes: &'a [TreeNode],
     ) -> Self {
-        Self { chunk_id, total_chunks, total_nodes, start_index, nodes }
+        Self {
+            chunk_id,
+            total_chunks,
+            total_nodes,
+            start_index,
+            nodes,
+        }
     }
 }
 
@@ -280,7 +291,10 @@ impl serde::Serialize for BorrowedChunk<'_> {
         st.serialize_field("total_chunks", &self.total_chunks)?;
         st.serialize_field("total_nodes", &self.total_nodes)?;
         st.serialize_field("start_index", &self.start_index)?;
-        st.serialize_field("nodes", &BorrowedNodes(self.chunk_id, self.start_index, self.nodes))?;
+        st.serialize_field(
+            "nodes",
+            &BorrowedNodes(self.chunk_id, self.start_index, self.nodes),
+        )?;
         st.end()
     }
 }
@@ -359,7 +373,11 @@ mod tests {
             name: name.into(),
             size,
             file_count: if node_type == NodeType::File { 1 } else { 0 },
-            dir_count: if node_type == NodeType::Directory { 1 } else { 0 },
+            dir_count: if node_type == NodeType::Directory {
+                1
+            } else {
+                0
+            },
             node_type,
             parent: u32::MAX,
             first_child: u32::MAX,

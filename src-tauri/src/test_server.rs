@@ -10,7 +10,7 @@ use tauri::Manager;
 use tokio::io::AsyncReadExt;
 use tokio::sync::Mutex as AsyncMutex;
 use tokio_tungstenite::accept_async;
-use tracing::{info, debug, error};
+use tracing::{debug, error, info};
 
 static CDP_RESULTS: LazyLock<StdMutex<std::collections::HashMap<String, String>>> =
     LazyLock::new(|| StdMutex::new(std::collections::HashMap::new()));
@@ -66,14 +66,21 @@ async fn handle_http(stream: tokio::net::TcpStream, buf: &[u8], port: u16) {
             "id": "page-1", "description": "", "title": "DiskRaptor",
             "type": "page", "url": "tauri://localhost",
             "webSocketDebuggerUrl": format!("ws://127.0.0.1:{}/devtools/page/page-1", port),
-        }]).to_string();
+        }])
+        .to_string();
         let resp = format!("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nAccess-Control-Allow-Origin: *\r\n\r\n{}", body.len(), body);
         let _ = stream.writable().await;
         let _ = stream.try_write(resp.as_bytes());
     }
 }
 
-async fn handle_ws(stream: tokio::net::TcpStream, buf: Vec<u8>, addr: std::net::SocketAddr, app: tauri::AppHandle, _cdp_port: u16) {
+async fn handle_ws(
+    stream: tokio::net::TcpStream,
+    buf: Vec<u8>,
+    addr: std::net::SocketAddr,
+    app: tauri::AppHandle,
+    _cdp_port: u16,
+) {
     struct PrependReader {
         buf: Vec<u8>,
         pos: usize,
@@ -120,11 +127,21 @@ async fn handle_ws(stream: tokio::net::TcpStream, buf: Vec<u8>, addr: std::net::
             std::pin::Pin::new(&mut me.stream).poll_shutdown(cx)
         }
     }
-    let prepend = PrependReader { buf, pos: 0, stream };
+    let prepend = PrependReader {
+        buf,
+        pos: 0,
+        stream,
+    };
     info!(addr = %addr, "CDP WS handshaking");
     let ws = match accept_async(prepend).await {
-        Ok(ws) => { info!("CDP WS handshake OK"); ws }
-        Err(e) => { error!(addr = %addr, error = %e, "CDP WS error"); return; }
+        Ok(ws) => {
+            info!("CDP WS handshake OK");
+            ws
+        }
+        Err(e) => {
+            error!(addr = %addr, error = %e, "CDP WS error");
+            return;
+        }
     };
     info!(addr = %addr, "CDP WS connected");
     let (write, mut read) = ws.split();
@@ -137,13 +154,24 @@ async fn handle_ws(stream: tokio::net::TcpStream, buf: Vec<u8>, addr: std::net::
                 debug!(bytes = text.len(), "CDP WS text msg");
                 if let Ok(req) = serde_json::from_str::<serde_json::Value>(text.as_str()) {
                     let id = req.get("id").and_then(|v| v.as_u64()).unwrap_or(0);
-                    let method = req.get("method").and_then(|v| v.as_str()).unwrap_or("").to_string();
+                    let method = req
+                        .get("method")
+                        .and_then(|v| v.as_str())
+                        .unwrap_or("")
+                        .to_string();
                     let result = match method.as_str() {
                         "Runtime.evaluate" | "Runtime.awaitPromise" => {
-                            let expr = req.get("params").and_then(|p| p.get("expression"))
-                                .and_then(|e| e.as_str()).unwrap_or("");
-                            let await_promise = method == "Runtime.awaitPromise" || req.get("params")
-                                .and_then(|p| p.get("awaitPromise")).and_then(|b| b.as_bool()).unwrap_or(false);
+                            let expr = req
+                                .get("params")
+                                .and_then(|p| p.get("expression"))
+                                .and_then(|e| e.as_str())
+                                .unwrap_or("");
+                            let await_promise = method == "Runtime.awaitPromise"
+                                || req
+                                    .get("params")
+                                    .and_then(|p| p.get("awaitPromise"))
+                                    .and_then(|b| b.as_bool())
+                                    .unwrap_or(false);
                             let cdp_id = format!("__cdp_{}", id);
 
                             if let Some(w) = app.get_webview_window("main") {
@@ -196,7 +224,9 @@ async fn handle_ws(stream: tokio::net::TcpStream, buf: Vec<u8>, addr: std::net::
                     // Serialization of a json! value cannot realistically fail,
                     // but never panic the test server over it — skip the reply.
                     if let Ok(text) = serde_json::to_string(&resp) {
-                        let _ = w.send(tokio_tungstenite::tungstenite::Message::text(text)).await;
+                        let _ = w
+                            .send(tokio_tungstenite::tungstenite::Message::text(text))
+                            .await;
                     }
                 }
             }
@@ -210,7 +240,10 @@ async fn handle_ws(stream: tokio::net::TcpStream, buf: Vec<u8>, addr: std::net::
 pub async fn cdp_server(port: u16, app: tauri::AppHandle) {
     let listener = match tokio::net::TcpListener::bind(format!("127.0.0.1:{}", port)).await {
         Ok(l) => l,
-        Err(e) => { error!(error = %e, "CDP Failed to listen"); return; }
+        Err(e) => {
+            error!(error = %e, "CDP Failed to listen");
+            return;
+        }
     };
     info!(port, "CDP Listening on ws://127.0.0.1");
 
@@ -268,7 +301,9 @@ pub async fn cdp_server(port: u16, app: tauri::AppHandle) {
             let req_str = String::from_utf8_lossy(&buf);
             if req_str.starts_with("GET /json") || req_str.starts_with("POST /cdp_result") {
                 handle_http(stream, &buf, port).await;
-            } else if req_str.contains("Upgrade: websocket") || req_str.contains("upgrade: websocket") {
+            } else if req_str.contains("Upgrade: websocket")
+                || req_str.contains("upgrade: websocket")
+            {
                 handle_ws(stream, buf, addr, app_clone, port).await;
             } else {
                 let resp = "HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\n\r\n";

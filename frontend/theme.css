@@ -1,0 +1,209 @@
+/* theme.css — extracted from style.css (contiguous slice, load order preserved in index.html). */
+/* ═══════════════════════════════════════════════════════════════
+   LIGHT THEME
+   ═══════════════════════════════════════════════════════════════ */
+body.light-theme {
+    --bg-primary: #ffffff;
+    --bg-secondary: #f6f8fa;
+    --bg-tertiary: #eaeef2;
+    --bg-hover: #d0d7de;
+    --bg-active: #0969da12;
+    --bg-selected: #0969da18;
+    --text-primary: #1f2328;
+    --text-secondary: #656d76;
+    --text-muted: #8c959f;
+    --accent: #0969da;
+    --accent-hover: #0550ae;
+    --accent-green: #1a7f37;
+    --accent-orange: #9a6700;
+    --accent-red: #cf222e;
+    --accent-purple: #8250df;
+    --accent-cyan: #1b7c6e;
+    --border: #d0d7de;
+    --border-light: #e8ecef;
+    --shadow-xs: 0 1px 2px rgba(0, 0, 0, 0.06);
+    --shadow-sm: 0 1px 4px rgba(0, 0, 0, 0.08);
+    --shadow-md: 0 4px 12px rgba(0, 0, 0, 0.1);
+    --shadow-lg: 0 8px 24px rgba(0, 0, 0, 0.15);
+    --shadow-glow: 0 0 12px rgba(9, 105, 218, 0.2);
+}
+body.light-theme .logo {
+    color: var(--accent);
+}
+body.light-theme button.primary {
+    background: linear-gradient(135deg, #0969da, #218bff);
+    border-color: #0969da;
+}
+body.light-theme button.primary:hover {
+    background: linear-gradient(135deg, #218bff, #58a6ff);
+    border-color: #218bff;
+}
+body.light-theme #progress-overlay {
+    background: rgba(255, 255, 255, 0.4);
+    backdrop-filter: blur(6px);
+    -webkit-backdrop-filter: blur(6px);
+}
+body.light-theme .progress-card {
+    background: var(--bg-primary);
+    border-color: var(--border-light);
+}
+body.light-theme #about-overlay {
+    background: rgba(255, 255, 255, 0.6);
+}
+
+/* ═══════════════════════════════════════════════════════════
+   Language Switcher Dropdown
+   ═══════════════════════════════════════════════════════════ */
+.lang-dropdown-wrap {
+    position: relative;
+}
+
+#lang-menu {
+    position: absolute;
+    top: 100%;
+    right: 0;
+    margin-top: 4px;
+    width: 220px;
+    max-height: 360px;
+    background: var(--bg-secondary);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    box-shadow: var(--shadow-lg);
+    z-index: 1000;
+    display: none;
+    overflow: hidden;
+    flex-direction: column;
+}
+#lang-menu.active {
+    display: flex;
+}
+
+.lang-search {
+    padding: 6px;
+    border-bottom: 1px solid var(--border-light);
+}
+.lang-search input {
+    width: 100%;
+    padding: 4px 8px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    background: var(--bg-primary);
+    color: var(--text-primary);
+    font-size: 12px;
+    outline: none;
+    box-sizing: border-box;
+}
+.lang-search input:focus {
+    border-color: var(--accent);
+}
+
+.lang-list {
+    overflow-y: auto;
+    flex: 1;
+    padding: 4px;
+}
+
+.lang-item {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    width: 100%;
+    padding: 6px 8px;
+    background: none;
+    border: none;
+    border-radius: var(--radius-sm);
+    color: var(--text-primary);
+    font-size: 12px;
+    font-family: var(--font-sans);
+    cursor: pointer;
+    text-align: left;
+    transition: background var(--transition-fast);
+}
+.lang-item:hover {
+    background: var(--bg-hover);
+}
+.lang-item.active {
+    background: var(--bg-selected);
+    color: var(--accent);
+    font-weight: 600;
+}
+.lang-item .lang-flag {
+    font-size: 16px;
+    flex-shrink: 0;
+}
+.lang-item .lang-code {
+    font-size: 10px;
+    color: var(--text-muted);
+    margin-left: auto;
+}
+
+.tools-dropdown-wrap {
+    position: relative;
+}
+#tools-menu {
+    position: absolute;
+    top: 100%;
+    right: 0;
+    margin-top: 4px;
+    width: 200px;
+    background: var(--bg-secondary);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    box-shadow: var(--shadow-lg);
+    z-index: 1000;
+    display: none;
+    overflow-y: auto;
+    max-height: min(70vh, 560px);
+}
+#tools-menu.active {
+    display: block;
+}
+.tools-item {
+    padding: 8px 14px;
+    font-size: 13px;
+    cursor: pointer;
+    color: var(--text-primary);
+    white-space: nowrap;
+}
+.tools-item:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: -2px;
+    background: var(--bg-hover);
+}
+.tools-item:hover {
+    background: var(--bg-hover);
+}
+.tools-item:first-child {
+    border-top-left-radius: var(--radius);
+    border-top-right-radius: var(--radius);
+}
+.tools-item:last-child {
+    border-bottom-left-radius: var(--radius);
+    border-bottom-right-radius: var(--radius);
+}
+.type-filter {
+    padding: 2px 5px;
+    font-size: 13px;
+    border: 1px solid transparent;
+    border-radius: 4px;
+    background: transparent;
+    cursor: pointer;
+    opacity: 0.5;
+    line-height: 1;
+    transition: all 0.15s;
+}
+.type-filter:hover {
+    opacity: 0.8;
+    background: var(--bg-hover);
+}
+.type-filter.active {
+    opacity: 1;
+    border-color: var(--border);
+    background: var(--bg-tertiary);
+}
+.tools-sep {
+    height: 1px;
+    background: var(--border);
+    margin: 4px 8px;
+}
+

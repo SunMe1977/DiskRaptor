@@ -65,6 +65,7 @@ pub fn hash_file_full(path: &Path) -> (u64, u64, bool) {
                 // through this mapping; a concurrent truncation may surface
                 // stale/torn bytes, but those are rejected by the metadata
                 // comparison below before any result is used.
+                // SAFETY: `f` is a read-only File kept alive until hashing finishes; the metadata re-check below rejects torn reads from concurrent truncation.
                 unsafe { memmap2::Mmap::map(&f).ok() }
             })
             .map(|m| {
@@ -101,10 +102,7 @@ pub fn hash_file_full(path: &Path) -> (u64, u64, bool) {
     let after = std::fs::metadata(path)
         .ok()
         .map(|m| (m.len(), m.modified().ok()));
-    let changed = before
-        .zip(after)
-        .map(|(a, b)| a != b)
-        .unwrap_or(true);
+    let changed = before.zip(after).map(|(a, b)| a != b).unwrap_or(true);
     (total, hasher.digest(), changed)
 }
 
@@ -126,7 +124,10 @@ pub fn find_duplicate_groups(root: &str) -> (Vec<serde_json::Value>, u64, u64) {
         }
         let size = entry.metadata().map(|m| m.len()).unwrap_or(0);
         total += 1;
-        by_size.entry(size).or_default().push(entry.path().to_path_buf());
+        by_size
+            .entry(size)
+            .or_default()
+            .push(entry.path().to_path_buf());
     }
 
     let mut groups: Vec<serde_json::Value> = Vec::new();

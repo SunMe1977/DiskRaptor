@@ -187,7 +187,7 @@ class DupScanner {
   _showResults(data, cancelled) {
     const list = document.getElementById("dup-groups-list");
     const summary = document.getElementById("dup-summary");
-    list.innerHTML = "";
+    list.replaceChildren();
 
     const groups = data.groups || [];
     const t = window.t;

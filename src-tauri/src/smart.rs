@@ -1,11 +1,11 @@
-﻿//! S.M.A.R.T. disk health commands (smartmontools / WMI / system_profiler).
+//! S.M.A.R.T. disk health commands (smartmontools / WMI / system_profiler).
 
-use crate::{AppState, JsonResult};
-use tauri::Manager;
 #[cfg(target_os = "macos")]
 use crate::cmds::system::in_mac_sandbox;
 #[cfg(not(target_os = "windows"))]
 use crate::cmds::system::run_output;
+use crate::{AppState, JsonResult};
+use tauri::Manager;
 
 #[cfg(target_os = "linux")]
 fn run_smartctl_linux(device_id: &str) -> Option<String> {
@@ -14,42 +14,89 @@ fn run_smartctl_linux(device_id: &str) -> Option<String> {
         return Some(s);
     }
     // Fall back to pkexec so the polkit dialog elevates smartctl once.
-    run_output("pkexec", &["smartctl", "-j", "-a", &format!("/dev/{}", device_id)])
+    run_output(
+        "pkexec",
+        &["smartctl", "-j", "-a", &format!("/dev/{}", device_id)],
+    )
 }
-
 
 /// Normalize smartmontools JSON (`smartctl -j -a`) into a common report shape.
 /// Used only on macOS/Linux — Windows reads SMART natively via DeviceIoControl.
 #[cfg(not(target_os = "windows"))]
 fn smart_from_smartctl(v: &serde_json::Value, device_id: &str) -> Option<serde_json::Value> {
-    let model = v.pointer("/model_name").and_then(|x| x.as_str()).unwrap_or(device_id).to_string();
-    let serial = v.pointer("/serial_number").and_then(|x| x.as_str()).unwrap_or("").to_string();
-    let firmware = v.pointer("/firmware_version").and_then(|x| x.as_str()).unwrap_or("").to_string();
-    let dev_type = v.pointer("/device/type").and_then(|x| x.as_str()).unwrap_or("").to_string();
-    let passed = v.pointer("/smart_status/passed").and_then(|x| x.as_bool()).unwrap_or(false);
-    let temp = v.pointer("/temperature/current").and_then(|x| x.as_u64()).map(|x| x as f64);
-    let powh = v.pointer("/power_on_time/hours").and_then(|x| x.as_u64()).unwrap_or(0);
-    let capacity = v.pointer("/user_capacity/bytes").and_then(|x| x.as_u64()).unwrap_or(0);
+    let model = v
+        .pointer("/model_name")
+        .and_then(|x| x.as_str())
+        .unwrap_or(device_id)
+        .to_string();
+    let serial = v
+        .pointer("/serial_number")
+        .and_then(|x| x.as_str())
+        .unwrap_or("")
+        .to_string();
+    let firmware = v
+        .pointer("/firmware_version")
+        .and_then(|x| x.as_str())
+        .unwrap_or("")
+        .to_string();
+    let dev_type = v
+        .pointer("/device/type")
+        .and_then(|x| x.as_str())
+        .unwrap_or("")
+        .to_string();
+    let passed = v
+        .pointer("/smart_status/passed")
+        .and_then(|x| x.as_bool())
+        .unwrap_or(false);
+    let temp = v
+        .pointer("/temperature/current")
+        .and_then(|x| x.as_u64())
+        .map(|x| x as f64);
+    let powh = v
+        .pointer("/power_on_time/hours")
+        .and_then(|x| x.as_u64())
+        .unwrap_or(0);
+    let capacity = v
+        .pointer("/user_capacity/bytes")
+        .and_then(|x| x.as_u64())
+        .unwrap_or(0);
 
     let mut attributes: Vec<serde_json::Value> = Vec::new();
 
     // Devices that report no SMART support (e.g. virtualized SCSI disks)
     // still expose model/capacity/interface â€” return a report that says
     // "not supported" instead of fabricating a health score.
-    let support_available = v.pointer("/smart_support/available").and_then(|x| x.as_bool());
+    let support_available = v
+        .pointer("/smart_support/available")
+        .and_then(|x| x.as_bool());
     let unsupported = support_available == Some(false) && !dev_type.contains("nvme");
 
     if dev_type.contains("nvme") {
         let nvme_fields: &[(&str, &str)] = &[
-            ("02", "Temperature"), ("03", "Available Spare"), ("04", "Available Spare Threshold"),
-            ("05", "Percentage Used"), ("06", "Data Units Read"), ("07", "Data Units Written"),
-            ("08", "Host Read Commands"), ("09", "Host Write Commands"), ("0a", "Controller Busy Time"),
-            ("0b", "Power Cycles"), ("0c", "Power On Hours"), ("0d", "Unsafe Shutdowns"),
-            ("0e", "Media Errors"), ("0f", "Num Err Log Entries"), ("10", "Warning Temp Time"),
-            ("11", "Critical Comp Temp Time"), ("12", "Thermal Sensor 1"), ("13", "Thermal Sensor 2"),
+            ("02", "Temperature"),
+            ("03", "Available Spare"),
+            ("04", "Available Spare Threshold"),
+            ("05", "Percentage Used"),
+            ("06", "Data Units Read"),
+            ("07", "Data Units Written"),
+            ("08", "Host Read Commands"),
+            ("09", "Host Write Commands"),
+            ("0a", "Controller Busy Time"),
+            ("0b", "Power Cycles"),
+            ("0c", "Power On Hours"),
+            ("0d", "Unsafe Shutdowns"),
+            ("0e", "Media Errors"),
+            ("0f", "Num Err Log Entries"),
+            ("10", "Warning Temp Time"),
+            ("11", "Critical Comp Temp Time"),
+            ("12", "Thermal Sensor 1"),
+            ("13", "Thermal Sensor 2"),
         ];
         if let Some(log) = v.pointer("/nvme_smart_health_information_log") {
-            let critical = log.get("critical_warning").and_then(|x| x.as_u64()).unwrap_or(0);
+            let critical = log
+                .get("critical_warning")
+                .and_then(|x| x.as_u64())
+                .unwrap_or(0);
             for (id, name) in nvme_fields {
                 let key = name.split_whitespace().collect::<Vec<_>>().join("_");
                 let val = log.get(&key).and_then(|x| x.as_u64());
@@ -60,12 +107,15 @@ fn smart_from_smartctl(v: &serde_json::Value, device_id: &str) -> Option<serde_j
                     "status": "OK",
                 }));
             }
-            attributes.insert(0, serde_json::json!({
-                "id": "01", "name": "Critical Warning",
-                "current": critical, "worst": null, "threshold": null,
-                "raw": critical.to_string(),
-                "status": if critical > 0 { "FAIL" } else { "OK" },
-            }));
+            attributes.insert(
+                0,
+                serde_json::json!({
+                    "id": "01", "name": "Critical Warning",
+                    "current": critical, "worst": null, "threshold": null,
+                    "raw": critical.to_string(),
+                    "status": if critical > 0 { "FAIL" } else { "OK" },
+                }),
+            );
         }
     } else if let Some(table) = v.pointer("/ata_smart_attributes/table") {
         if let Some(arr) = table.as_array() {
@@ -75,8 +125,14 @@ fn smart_from_smartctl(v: &serde_json::Value, device_id: &str) -> Option<serde_j
                 let val = a.get("value").and_then(|x| x.as_u64());
                 let worst = a.get("worst").and_then(|x| x.as_u64());
                 let thresh = a.get("thresh").and_then(|x| x.as_u64());
-                let raw = a.pointer("/raw/string").and_then(|x| x.as_str()).unwrap_or("");
-                let failed = a.pointer("/flags/failure").and_then(|x| x.as_bool()).unwrap_or(false);
+                let raw = a
+                    .pointer("/raw/string")
+                    .and_then(|x| x.as_str())
+                    .unwrap_or("");
+                let failed = a
+                    .pointer("/flags/failure")
+                    .and_then(|x| x.as_bool())
+                    .unwrap_or(false);
                 attributes.push(serde_json::json!({
                     "id": format!("{:02X}", id), "name": name,
                     "current": val, "worst": worst, "threshold": thresh,
@@ -109,7 +165,13 @@ fn smart_from_smartctl(v: &serde_json::Value, device_id: &str) -> Option<serde_j
 
 /// Combine OS health status + SMART attributes into a 0-100 score.
 #[cfg(target_os = "windows")]
-fn smart_health_from_attrs(health: i64, wear: Option<f64>, temp: Option<f64>, read_unc: u64, write_unc: u64) -> (u64, &'static str) {
+fn smart_health_from_attrs(
+    health: i64,
+    wear: Option<f64>,
+    temp: Option<f64>,
+    read_unc: u64,
+    write_unc: u64,
+) -> (u64, &'static str) {
     let mut score: f64 = 100.0;
     match health {
         1 => score -= 20.0,
@@ -117,18 +179,34 @@ fn smart_health_from_attrs(health: i64, wear: Option<f64>, temp: Option<f64>, re
         _ => {}
     }
     if let Some(w) = wear {
-        if w > 90.0 { score -= 40.0; }
-        else if w > 75.0 { score -= 20.0; }
-        else if w > 50.0 { score -= 8.0; }
+        if w > 90.0 {
+            score -= 40.0;
+        } else if w > 75.0 {
+            score -= 20.0;
+        } else if w > 50.0 {
+            score -= 8.0;
+        }
     }
     if let Some(t) = temp {
-        if t >= 60.0 { score -= 30.0; }
-        else if t >= 50.0 { score -= 10.0; }
-        else if t >= 45.0 { score -= 4.0; }
+        if t >= 60.0 {
+            score -= 30.0;
+        } else if t >= 50.0 {
+            score -= 10.0;
+        } else if t >= 45.0 {
+            score -= 4.0;
+        }
     }
-    if read_unc + write_unc > 0 { score -= 15.0; }
+    if read_unc + write_unc > 0 {
+        score -= 15.0;
+    }
     let score = score.clamp(0.0, 100.0).round() as u64;
-    let status = if score >= 85 { "Healthy" } else if score >= 55 { "Warning" } else { "Critical" };
+    let status = if score >= 85 {
+        "Healthy"
+    } else if score >= 55 {
+        "Warning"
+    } else {
+        "Critical"
+    };
     (score, status)
 }
 
@@ -141,8 +219,7 @@ fn native_smart_report(device_id: &str) -> Option<serde_json::Value> {
     use windows::core::PCWSTR;
     use windows::Win32::Foundation::{CloseHandle, HANDLE};
     use windows::Win32::Storage::FileSystem::{
-        CreateFileW, GetFileSizeEx, FILE_ACCESS_FLAGS, FILE_ATTRIBUTE_NORMAL, FILE_SHARE_MODE,
-        OPEN_EXISTING,
+        CreateFileW, GetFileSizeEx, FILE_ATTRIBUTE_NORMAL, FILE_SHARE_MODE, OPEN_EXISTING,
     };
     use windows::Win32::System::IO::DeviceIoControl;
 
@@ -160,24 +237,26 @@ fn native_smart_report(device_id: &str) -> Option<serde_json::Value> {
     let wide: Vec<u16> = dev.encode_utf16().chain(std::iter::once(0)).collect();
     // Prefer read+write (needed for NVMe passthrough); fall back to read-only
     // so drives are still visible/queryable without admin rights.
+    // SAFETY: `wide` is a NUL-terminated UTF-16 device path that outlives the call.
     let (handle, has_write) = match unsafe {
         CreateFileW(
             PCWSTR(wide.as_ptr()),
-            FILE_ACCESS_FLAGS(0x8000_0000 | 0x4000_0000), // GENERIC_READ | GENERIC_WRITE
-            FILE_SHARE_MODE(1 | 2), // FILE_SHARE_READ | FILE_SHARE_WRITE
-            std::ptr::null(),
+            0x8000_0000 | 0x4000_0000, // GENERIC_READ | GENERIC_WRITE
+            FILE_SHARE_MODE(1 | 2),    // FILE_SHARE_READ | FILE_SHARE_WRITE
+            None,
             OPEN_EXISTING,
             FILE_ATTRIBUTE_NORMAL,
             None,
         )
     } {
         Ok(h) => (h, true),
+        // SAFETY: same valid `wide` device path as the first CreateFileW attempt.
         Err(_) => match unsafe {
             CreateFileW(
                 PCWSTR(wide.as_ptr()),
-                FILE_ACCESS_FLAGS(0x8000_0000), // GENERIC_READ
+                0x8000_0000, // GENERIC_READ
                 FILE_SHARE_MODE(1 | 2),
-                std::ptr::null(),
+                None,
                 OPEN_EXISTING,
                 FILE_ATTRIBUTE_NORMAL,
                 None,
@@ -192,6 +271,7 @@ fn native_smart_report(device_id: &str) -> Option<serde_json::Value> {
     impl Drop for Cleanup {
         fn drop(&mut self) {
             unsafe {
+                // SAFETY: the guard owns the only HANDLE opened by CreateFileW; closed exactly once here.
                 let _ = CloseHandle(self.0);
             }
         }
@@ -201,18 +281,19 @@ fn native_smart_report(device_id: &str) -> Option<serde_json::Value> {
     fn ioctl(handle: HANDLE, inbuf: &[u8], outbuf: &mut [u8]) -> bool {
         let mut returned: u32 = 0;
         unsafe {
+            // SAFETY: `handle` is a live device handle; in/out buffers are slices whose lengths match the byte counts passed.
             DeviceIoControl(
                 handle,
                 IOCTL_STORAGE_QUERY_PROPERTY,
-                inbuf.as_ptr() as *const c_void,
+                Some(inbuf.as_ptr() as *const c_void),
                 inbuf.len() as u32,
-                outbuf.as_mut_ptr() as *mut c_void,
+                Some(outbuf.as_mut_ptr() as *mut c_void),
                 outbuf.len() as u32,
-                &mut returned,
-                std::ptr::null_mut(),
+                Some(&mut returned),
+                None,
             )
         }
-        .as_bool()
+        .is_ok()
     }
 
     // ── Device descriptor: model / serial / bus type ──
@@ -224,7 +305,8 @@ fn native_smart_report(device_id: &str) -> Option<serde_json::Value> {
     let mut serial = String::new();
     let mut bus_type: u32 = 0;
     if ioctl(handle, &prop_in, &mut desc) {
-        let le_u32 = |o: usize| u32::from_le_bytes([desc[o], desc[o + 1], desc[o + 2], desc[o + 3]]);
+        let le_u32 =
+            |o: usize| u32::from_le_bytes([desc[o], desc[o + 1], desc[o + 2], desc[o + 3]]);
         bus_type = le_u32(28);
         let vendor_off = le_u32(12) as usize;
         let product_off = le_u32(16) as usize;
@@ -238,21 +320,38 @@ fn native_smart_report(device_id: &str) -> Option<serde_json::Value> {
             }
             s.trim().to_string()
         };
-        let vendor = if vendor_off > 0 && vendor_off < desc.len() { cstr(vendor_off) } else { String::new() };
-        let product = if product_off > 0 && product_off < desc.len() { cstr(product_off) } else { String::new() };
+        let vendor = if vendor_off > 0 && vendor_off < desc.len() {
+            cstr(vendor_off)
+        } else {
+            String::new()
+        };
+        let product = if product_off > 0 && product_off < desc.len() {
+            cstr(product_off)
+        } else {
+            String::new()
+        };
         model = if !product.is_empty() {
-            if vendor.is_empty() { product } else { format!("{} {}", vendor, product) }
+            if vendor.is_empty() {
+                product
+            } else {
+                format!("{} {}", vendor, product)
+            }
         } else {
             vendor
         };
-        serial = if serial_off > 0 && serial_off < desc.len() { cstr(serial_off) } else { String::new() };
+        serial = if serial_off > 0 && serial_off < desc.len() {
+            cstr(serial_off)
+        } else {
+            String::new()
+        };
     }
 
     // ── Capacity ──
     let mut size: u64 = 0;
     unsafe {
         let mut sz: i64 = 0;
-        if GetFileSizeEx(handle, &mut sz).as_bool() && sz > 0 {
+        // SAFETY: `handle` is a live file handle; `&mut sz` is a valid out-pointer for the call duration.
+        if GetFileSizeEx(handle, &mut sz).is_ok() && sz > 0 {
             size = sz as u64;
         }
     }
@@ -303,7 +402,8 @@ fn native_smart_report(device_id: &str) -> Option<serde_json::Value> {
             }
             avail_spare = Some(log[3] as u64);
             pct_used = Some(log[5] as u64);
-            let le_u64 = |o: usize| u64::from_le_bytes(log[o..o + 8].try_into().ok().unwrap_or_default());
+            let le_u64 =
+                |o: usize| u64::from_le_bytes(log[o..o + 8].try_into().ok().unwrap_or_default());
             let du_read = le_u64(15);
             let du_written = le_u64(23);
             power_cycles = Some(le_u64(47));
@@ -316,39 +416,123 @@ fn native_smart_report(device_id: &str) -> Option<serde_json::Value> {
                 serde_json::json!({"id": id, "name": name, "current": cur, "worst": null,
                                    "threshold": null, "raw": raw, "status": status})
             };
-            nvme_attrs.push(mk("01", "Critical Warning", Some(critical_warning),
-                              critical_warning.to_string(), if critical_warning > 0 { "FAIL" } else { "OK" }));
-            nvme_attrs.push(mk("02", "Temperature", temp_c.map(|t| t.round() as u64),
-                              temp_c.map(|t| format!("{} C", t.round())).unwrap_or_else(|| "n/a".into()), "OK"));
-            nvme_attrs.push(mk("03", "Available Spare", avail_spare,
-                              avail_spare.map(|x| x.to_string()).unwrap_or_else(|| "n/a".into()), "OK"));
-            nvme_attrs.push(mk("05", "Percentage Used", pct_used,
-                              pct_used.map(|x| format!("{}%", x)).unwrap_or_else(|| "n/a".into()),
-                              if pct_used.unwrap_or(0) >= 90 { "WARN" } else { "OK" }));
-            nvme_attrs.push(mk("06", "Data Units Read", Some(du_read),
-                              du_read.to_string(), "OK"));
-            nvme_attrs.push(mk("07", "Data Units Written", Some(du_written),
-                              du_written.to_string(), "OK"));
-            nvme_attrs.push(mk("0b", "Power Cycles", power_cycles,
-                              power_cycles.map(|x| x.to_string()).unwrap_or_else(|| "n/a".into()), "OK"));
-            nvme_attrs.push(mk("0c", "Power On Hours", Some(power_on_hours), power_on_hours.to_string(), "OK"));
-            nvme_attrs.push(mk("0d", "Unsafe Shutdowns", Some(unsafe_shutdowns),
-                              unsafe_shutdowns.to_string(), "OK"));
-            nvme_attrs.push(mk("0e", "Media Errors", media_errors,
-                              media_errors.map(|x| x.to_string()).unwrap_or_else(|| "n/a".into()),
-                              if media_errors.unwrap_or(0) > 0 { "WARN" } else { "OK" }));
-            nvme_attrs.push(mk("0f", "Num Err Log Entries", Some(num_err),
-                              num_err.to_string(), "OK"));
+            nvme_attrs.push(mk(
+                "01",
+                "Critical Warning",
+                Some(critical_warning),
+                critical_warning.to_string(),
+                if critical_warning > 0 { "FAIL" } else { "OK" },
+            ));
+            nvme_attrs.push(mk(
+                "02",
+                "Temperature",
+                temp_c.map(|t| t.round() as u64),
+                temp_c
+                    .map(|t| format!("{} C", t.round()))
+                    .unwrap_or_else(|| "n/a".into()),
+                "OK",
+            ));
+            nvme_attrs.push(mk(
+                "03",
+                "Available Spare",
+                avail_spare,
+                avail_spare
+                    .map(|x| x.to_string())
+                    .unwrap_or_else(|| "n/a".into()),
+                "OK",
+            ));
+            nvme_attrs.push(mk(
+                "05",
+                "Percentage Used",
+                pct_used,
+                pct_used
+                    .map(|x| format!("{}%", x))
+                    .unwrap_or_else(|| "n/a".into()),
+                if pct_used.unwrap_or(0) >= 90 {
+                    "WARN"
+                } else {
+                    "OK"
+                },
+            ));
+            nvme_attrs.push(mk(
+                "06",
+                "Data Units Read",
+                Some(du_read),
+                du_read.to_string(),
+                "OK",
+            ));
+            nvme_attrs.push(mk(
+                "07",
+                "Data Units Written",
+                Some(du_written),
+                du_written.to_string(),
+                "OK",
+            ));
+            nvme_attrs.push(mk(
+                "0b",
+                "Power Cycles",
+                power_cycles,
+                power_cycles
+                    .map(|x| x.to_string())
+                    .unwrap_or_else(|| "n/a".into()),
+                "OK",
+            ));
+            nvme_attrs.push(mk(
+                "0c",
+                "Power On Hours",
+                Some(power_on_hours),
+                power_on_hours.to_string(),
+                "OK",
+            ));
+            nvme_attrs.push(mk(
+                "0d",
+                "Unsafe Shutdowns",
+                Some(unsafe_shutdowns),
+                unsafe_shutdowns.to_string(),
+                "OK",
+            ));
+            nvme_attrs.push(mk(
+                "0e",
+                "Media Errors",
+                media_errors,
+                media_errors
+                    .map(|x| x.to_string())
+                    .unwrap_or_else(|| "n/a".into()),
+                if media_errors.unwrap_or(0) > 0 {
+                    "WARN"
+                } else {
+                    "OK"
+                },
+            ));
+            nvme_attrs.push(mk(
+                "0f",
+                "Num Err Log Entries",
+                Some(num_err),
+                num_err.to_string(),
+                "OK",
+            ));
         }
     }
 
     // ── Build the common report ──
     let interface = match bus_type {
-        17 => "NVMe", 11 => "SATA", 10 => "SAS", 7 => "USB", 3 => "ATA",
-        8 => "RAID", 9 => "iSCSI", 12 => "SD", 13 => "MMC", 18 => "SCM",
+        17 => "NVMe",
+        11 => "SATA",
+        10 => "SAS",
+        7 => "USB",
+        3 => "ATA",
+        8 => "RAID",
+        9 => "iSCSI",
+        12 => "SD",
+        13 => "MMC",
+        18 => "SCM",
         _ => "Unknown",
     };
-    let health: i64 = if is_nvme && critical_warning > 0 { 1 } else { 0 };
+    let health: i64 = if is_nvme && critical_warning > 0 {
+        1
+    } else {
+        0
+    };
     let wear = pct_used.map(|x| x as f64);
     let read_u = media_errors.unwrap_or(0);
     let write_u = 0;
@@ -448,8 +632,16 @@ fn smart_from_wmi(device_id: &str) -> Option<serde_json::Value> {
     let health_ok = health_status == 0; // 0 = Healthy
     let bus: i64 = v["BusType"].as_i64().unwrap_or(0);
     let interface = match bus {
-        17 => "NVMe", 11 => "SATA", 10 => "SAS", 7 => "USB", 3 => "ATA",
-        8 => "RAID", 9 => "iSCSI", 12 => "SD", 13 => "MMC", 18 => "SCM",
+        17 => "NVMe",
+        11 => "SATA",
+        10 => "SAS",
+        7 => "USB",
+        3 => "ATA",
+        8 => "RAID",
+        9 => "iSCSI",
+        12 => "SD",
+        13 => "MMC",
+        18 => "SCM",
         _ => "Unknown",
     };
     Some(serde_json::json!({
@@ -569,10 +761,16 @@ mod tests {
     #[test]
     fn smart_health_score_thresholds() {
         // Healthy, cool drive.
-        assert_eq!(smart_health_from_attrs(0, None, Some(30.0), 0, 0), (100, "Healthy"));
+        assert_eq!(
+            smart_health_from_attrs(0, None, Some(30.0), 0, 0),
+            (100, "Healthy")
+        );
         // High wear pushes the score below the Healthy band.
         let (score, status) = smart_health_from_attrs(0, Some(80.0), Some(40.0), 0, 0);
-        assert!((55..100).contains(&score), "wear should give Warning, got {score}");
+        assert!(
+            (55..100).contains(&score),
+            "wear should give Warning, got {score}"
+        );
         assert_eq!(status, "Warning");
         // Failing health is always Critical.
         let (score, status) = smart_health_from_attrs(2, None, Some(30.0), 0, 0);
@@ -597,8 +795,9 @@ mod tests {
         assert!(!is_valid_physical_device_id("-1"));
         assert!(!is_valid_physical_device_id("abc"));
         assert!(!is_valid_physical_device_id(" 1 "));
-        assert!(!is_valid_physical_device_id("0\"; Remove-Item -Recurse C:\\; \""));
+        assert!(!is_valid_physical_device_id(
+            "0\"; Remove-Item -Recurse C:\\; \""
+        ));
         assert!(!is_valid_physical_device_id(""));
     }
 }
-

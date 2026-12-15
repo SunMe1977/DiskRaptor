@@ -1,9 +1,12 @@
 //! File operations + the native (unsafe) shell/icon interop they rely on.
 //! Keeping every `unsafe` platform call and every path-validation rule in one
 //! module makes this the single, reviewable security boundary of the app.
-use crate::{JsonResult, state::{DiskRaptorError, ToJsonResult}};
 #[cfg(target_os = "macos")]
 use crate::cmds::system::in_mac_sandbox;
+use crate::{
+    state::{DiskRaptorError, ToJsonResult},
+    JsonResult,
+};
 
 /// Windows `canonicalize` returns `\\?\C:\...` (or `\\?\UNC\server\share` for
 /// UNC paths); strip that so path comparisons (home dir, roots) and the trash
@@ -31,11 +34,15 @@ pub(crate) fn sanitize_delete_path(path: &str) -> Result<std::path::PathBuf, Dis
     let canonical = strip_verbatim_prefix(&canonical);
     let home = dirs::home_dir().unwrap_or_default();
     if !home.as_os_str().is_empty() && canonical == home {
-        return Err(DiskRaptorError::RefusedRoot("Refusing to delete the home directory".into()));
+        return Err(DiskRaptorError::RefusedRoot(
+            "Refusing to delete the home directory".into(),
+        ));
     }
     // A path with no parent is a filesystem root ("/", "C:\", "\\server\share").
     if canonical.parent().is_none() {
-        return Err(DiskRaptorError::RefusedRoot("Refusing to delete a filesystem root".into()));
+        return Err(DiskRaptorError::RefusedRoot(
+            "Refusing to delete a filesystem root".into(),
+        ));
     }
     Ok(canonical)
 }
@@ -49,19 +56,27 @@ pub(crate) fn validate_system_path(path: &str) -> Result<std::path::PathBuf, Dis
         return Err(DiskRaptorError::PathValidation("Empty path".into()));
     }
     if p.as_bytes().contains(&0) {
-        return Err(DiskRaptorError::PathTraversal("Path contains NUL byte".into()));
+        return Err(DiskRaptorError::PathTraversal(
+            "Path contains NUL byte".into(),
+        ));
     }
     for b in p.bytes() {
         if b < 0x20 && b != b'\t' && b != b'\n' && b != b'\r' {
-            return Err(DiskRaptorError::PathValidation("Path contains control characters".into()));
+            return Err(DiskRaptorError::PathValidation(
+                "Path contains control characters".into(),
+            ));
         }
     }
     let pb = std::path::PathBuf::from(p);
     if !pb.is_absolute() {
-        return Err(DiskRaptorError::PathTraversal("Only absolute paths are allowed".into()));
+        return Err(DiskRaptorError::PathTraversal(
+            "Only absolute paths are allowed".into(),
+        ));
     }
     if !pb.exists() {
-        return Err(DiskRaptorError::PathValidation("Path does not exist".into()));
+        return Err(DiskRaptorError::PathValidation(
+            "Path does not exist".into(),
+        ));
     }
     Ok(pb)
 }
@@ -185,7 +200,11 @@ fn path_is_protected(candidate: &std::path::Path, bases: &[std::path::PathBuf]) 
         if c == base {
             return true;
         }
-        let sep = if cfg!(target_os = "windows") { "\\" } else { "/" };
+        let sep = if cfg!(target_os = "windows") {
+            "\\"
+        } else {
+            "/"
+        };
         if c.starts_with(&format!("{}{}", base, sep)) {
             return true;
         }
@@ -222,7 +241,10 @@ pub(crate) fn delete_path(path: String) -> JsonResult {
     };
     // Re-check identity right before acting: never trash a swapped target.
     if !snap.still_matches() {
-        return JsonResult::err(DiskRaptorError::ToctouRace("Path changed while preparing deletion".into()).user_message());
+        return JsonResult::err(
+            DiskRaptorError::ToctouRace("Path changed while preparing deletion".into())
+                .user_message(),
+        );
     }
     let path = snap.canonical.to_string_lossy().to_string();
     if ::trash::delete(&path).is_ok() {
@@ -237,16 +259,26 @@ pub(crate) fn delete_path(path: String) -> JsonResult {
         }
         let escaped = path.replace('\\', "\\\\").replace('"', "\\\"");
         if let Ok(s) = std::process::Command::new("osascript")
-            .args(["-e", &format!("tell app \"Finder\" to delete POSIX file \"{}\"", escaped)])
+            .args([
+                "-e",
+                &format!("tell app \"Finder\" to delete POSIX file \"{}\"", escaped),
+            ])
             .status()
         {
-            if s.success() { return JsonResult::ok_empty(); }
+            if s.success() {
+                return JsonResult::ok_empty();
+            }
         }
     }
     #[cfg(target_os = "linux")]
     {
-        if let Ok(s) = std::process::Command::new("gio").args(["trash", &path]).status() {
-            if s.success() { return JsonResult::ok_empty(); }
+        if let Ok(s) = std::process::Command::new("gio")
+            .args(["trash", &path])
+            .status()
+        {
+            if s.success() {
+                return JsonResult::ok_empty();
+            }
         }
     }
     JsonResult::err(DiskRaptorError::TrashFailed("Failed to move to trash".into()).user_message())
@@ -263,7 +295,10 @@ pub(crate) async fn delete_permanent(path: String) -> JsonResult {
     };
     tauri::async_runtime::spawn_blocking(move || -> JsonResult {
         if !snap.still_matches() {
-            return JsonResult::err(DiskRaptorError::ToctouRace("Path changed while preparing deletion".into()).user_message());
+            return JsonResult::err(
+                DiskRaptorError::ToctouRace("Path changed while preparing deletion".into())
+                    .user_message(),
+            );
         }
         match delete_path_checked(&snap.canonical) {
             Ok(()) => JsonResult::ok_empty(),
@@ -282,7 +317,10 @@ pub(crate) fn delete_path_checked(path: &std::path::Path) -> Result<(), DiskRapt
         if e.kind() == std::io::ErrorKind::NotFound {
             DiskRaptorError::PathValidation(format!("Not found: {}", path.display()))
         } else {
-            DiskRaptorError::Io(std::io::Error::new(e.kind(), format!("Cannot inspect {}: {e}", path.display())))
+            DiskRaptorError::Io(std::io::Error::new(
+                e.kind(),
+                format!("Cannot inspect {}: {e}", path.display()),
+            ))
         }
     })?;
     if meta.is_symlink() {
@@ -317,16 +355,32 @@ pub(crate) fn open_explorer(path: String) -> JsonResult {
     #[cfg(target_os = "macos")]
     {
         if in_mac_sandbox() {
-            return JsonResult::err(DiskRaptorError::Unsupported("Opening in Finder is not available in the sandboxed build".into()).user_message());
+            return JsonResult::err(
+                DiskRaptorError::Unsupported(
+                    "Opening in Finder is not available in the sandboxed build".into(),
+                )
+                .user_message(),
+            );
         }
-        let _ = std::process::Command::new("open").args(["-R", &path_str]).status();
+        let _ = std::process::Command::new("open")
+            .args(["-R", &path_str])
+            .status();
     }
     #[cfg(target_os = "windows")]
-    { let _ = std::process::Command::new("explorer").args(["/select,", &path_str]).status(); }
+    {
+        let _ = std::process::Command::new("explorer")
+            .args(["/select,", &path_str])
+            .status();
+    }
     #[cfg(target_os = "linux")]
     {
-        let parent = std::path::Path::new(&path_str).parent().and_then(|p| p.to_str()).unwrap_or(&path_str);
-        let _ = std::process::Command::new("xdg-open").args([parent]).status();
+        let parent = std::path::Path::new(&path_str)
+            .parent()
+            .and_then(|p| p.to_str())
+            .unwrap_or(&path_str);
+        let _ = std::process::Command::new("xdg-open")
+            .args([parent])
+            .status();
     }
     JsonResult::ok_empty()
 }
@@ -345,7 +399,11 @@ pub(crate) fn open_terminal(path: String, state: tauri::State<crate::AppState>) 
         std::fs::read_to_string(&p)
             .ok()
             .and_then(|j| serde_json::from_str::<serde_json::Value>(&j).ok())
-            .and_then(|v| v.get("terminal_choice").and_then(|x| x.as_str()).map(|s| s.to_string()))
+            .and_then(|v| {
+                v.get("terminal_choice")
+                    .and_then(|x| x.as_str())
+                    .map(|s| s.to_string())
+            })
             .unwrap_or_else(|| "cmd".to_string())
     };
     #[cfg(target_os = "windows")]
@@ -355,7 +413,10 @@ pub(crate) fn open_terminal(path: String, state: tauri::State<crate::AppState>) 
         // `"` is rejected explicitly because it terminates the quoted arg;
         // `;,()!`+backtick` cover &&/|| chaining and delayed expansion.
         if dir_str.chars().any(|c| "&|<>^%\";,()!`".contains(c)) {
-            return JsonResult::err(DiskRaptorError::InvalidInput("Path contains characters unsafe for cmd.exe".into()).user_message());
+            return JsonResult::err(
+                DiskRaptorError::InvalidInput("Path contains characters unsafe for cmd.exe".into())
+                    .user_message(),
+            );
         }
     }
     #[cfg(target_os = "macos")]
@@ -363,24 +424,45 @@ pub(crate) fn open_terminal(path: String, state: tauri::State<crate::AppState>) 
         if in_mac_sandbox() {
             return JsonResult::err("Opening Terminal is not available in the sandboxed build.");
         }
-        let _ = std::process::Command::new("open").args(["-a", "Terminal", &dir_str]).status();
+        let _ = std::process::Command::new("open")
+            .args(["-a", "Terminal", &dir_str])
+            .status();
     }
     #[cfg(target_os = "windows")]
     {
         if _terminal_choice == "powershell" {
-            let script = format!("Set-Location -LiteralPath '{}'", dir_str.replace('\'', "''"));
+            let script = format!(
+                "Set-Location -LiteralPath '{}'",
+                dir_str.replace('\'', "''")
+            );
             let _ = std::process::Command::new("powershell.exe")
                 .args(["-NoExit", "-Command", &script])
                 .spawn();
         } else {
-            let _ = std::process::Command::new("cmd").args(["/k", "cd", "/d", &dir_str]).status();
+            let _ = std::process::Command::new("cmd")
+                .args(["/k", "cd", "/d", &dir_str])
+                .status();
         }
     }
     #[cfg(target_os = "linux")]
     {
-        for term in &["x-terminal-emulator", "gnome-terminal", "konsole", "xfce4-terminal", "mate-terminal", "alacritty", "kitty"] {
-            if let Ok(s) = std::process::Command::new(term).arg("--working-directory").arg(&dir_str).status() {
-                if s.success() { break; }
+        for term in &[
+            "x-terminal-emulator",
+            "gnome-terminal",
+            "konsole",
+            "xfce4-terminal",
+            "mate-terminal",
+            "alacritty",
+            "kitty",
+        ] {
+            if let Ok(s) = std::process::Command::new(term)
+                .arg("--working-directory")
+                .arg(&dir_str)
+                .status()
+            {
+                if s.success() {
+                    break;
+                }
             }
         }
     }
@@ -397,7 +479,7 @@ pub(crate) fn open_properties(path: String) -> JsonResult {
     let path_str = path.to_string_lossy().to_string();
     #[cfg(target_os = "windows")]
     {
-        use windows::core::{PCWSTR, w};
+        use windows::core::{w, PCWSTR};
         use windows::Win32::UI::Shell::ShellExecuteW;
         use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
         let wide: Vec<u16> = path_str.encode_utf16().chain(std::iter::once(0)).collect();
@@ -411,13 +493,15 @@ pub(crate) fn open_properties(path: String) -> JsonResult {
                 PCWSTR(wide.as_ptr()),
                 None,
                 None,
-                SW_SHOWNORMAL.0 as i32,
+                SW_SHOWNORMAL,
             )
         };
         // ShellExecute returns a value > 32 on success.
         if result.0 as usize <= 32 {
             // Fall back to revealing the item in Explorer.
-            let _ = std::process::Command::new("explorer").args(["/select,", &path_str]).status();
+            let _ = std::process::Command::new("explorer")
+                .args(["/select,", &path_str])
+                .status();
         }
     }
     #[cfg(target_os = "macos")]
@@ -425,12 +509,19 @@ pub(crate) fn open_properties(path: String) -> JsonResult {
         if in_mac_sandbox() {
             return JsonResult::err("Show Info is not available in the sandboxed build.");
         }
-        let _ = std::process::Command::new("open").args(["-R", &path_str]).status();
+        let _ = std::process::Command::new("open")
+            .args(["-R", &path_str])
+            .status();
     }
     #[cfg(target_os = "linux")]
     {
-        let parent = std::path::Path::new(&path_str).parent().and_then(|p| p.to_str()).unwrap_or(&path_str);
-        let _ = std::process::Command::new("xdg-open").args([parent]).status();
+        let parent = std::path::Path::new(&path_str)
+            .parent()
+            .and_then(|p| p.to_str())
+            .unwrap_or(&path_str);
+        let _ = std::process::Command::new("xdg-open")
+            .args([parent])
+            .status();
     }
     JsonResult::ok_empty()
 }
@@ -514,18 +605,20 @@ pub(crate) fn get_file_preview(path: String) -> JsonResult {
 /// Render a shell icon handle into 16Ã—16 RGBA bytes (top-down), as consumed by
 /// the frontend IconCache canvas.
 #[cfg(target_os = "windows")]
-pub(crate) fn hicon_to_rgba(hicon: windows::Win32::UI::WindowsAndMessaging::HICON) -> Option<Vec<u8>> {
+pub(crate) fn hicon_to_rgba(
+    hicon: windows::Win32::UI::WindowsAndMessaging::HICON,
+) -> Option<Vec<u8>> {
     use std::ffi::c_void;
     use std::mem::size_of;
     use windows::Win32::Foundation::HANDLE;
     use windows::Win32::Graphics::Gdi::{
-        BITMAPINFO, BITMAPINFOHEADER, CreateCompatibleDC, CreateDIBSection, DeleteDC,
-        DeleteObject, DIB_RGB_COLORS, HBRUSH, HGDIOBJ, SelectObject,
+        CreateCompatibleDC, CreateDIBSection, DeleteDC, DeleteObject, SelectObject, BITMAPINFO,
+        BITMAPINFOHEADER, DIB_RGB_COLORS, HBRUSH, HGDIOBJ,
     };
-    use windows::Win32::UI::WindowsAndMessaging::{DI_NORMAL, DestroyIcon, DrawIconEx};
+    use windows::Win32::UI::WindowsAndMessaging::{DestroyIcon, DrawIconEx, DI_NORMAL};
 
     const SIZE: i32 = 16;
-    if hicon.0 == 0 {
+    if hicon.0.is_null() {
         return None;
     }
     let mut bits: *mut c_void = std::ptr::null_mut();
@@ -548,8 +641,10 @@ pub(crate) fn hicon_to_rgba(hicon: windows::Win32::UI::WindowsAndMessaging::HICO
     // SAFETY: `None` requests a memory DC compatible with the screen; standard
     // way to obtain a DC for DIB operations.
     let dc = unsafe { CreateCompatibleDC(None) };
-    if dc.0 == 0 {
+    if dc.0.is_null() {
         unsafe {
+            // SAFETY: `hicon` is a valid HICON from SHGetFileInfoW, destroyed
+            // exactly once on this early-exit path.
             let _ = DestroyIcon(hicon);
         }
         return None;
@@ -557,11 +652,13 @@ pub(crate) fn hicon_to_rgba(hicon: windows::Win32::UI::WindowsAndMessaging::HICO
     // SAFETY: `dc` is a valid DC from `CreateCompatibleDC`; `&bmi` points to a
     // fully initialized `BITMAPINFO`; `bits` is a valid pointer-to-ptr; `HANDLE::default()`
     // (NULL) means no file mapping.
-    let hbitmap = unsafe { CreateDIBSection(dc, &bmi, DIB_RGB_COLORS, &mut bits, HANDLE::default(), 0) };
+    let hbitmap = unsafe { CreateDIBSection(Some(dc), &bmi, DIB_RGB_COLORS, &mut bits, None, 0) };
     let hbitmap = match hbitmap {
         Ok(h) if !bits.is_null() => h,
         _ => {
             unsafe {
+                // SAFETY: `dc`/`hicon` are the valid objects created above;
+                // no DIB was selected (creation failed), so plain cleanup.
                 let _ = DeleteDC(dc);
                 let _ = DestroyIcon(hicon);
             }
@@ -571,12 +668,12 @@ pub(crate) fn hicon_to_rgba(hicon: windows::Win32::UI::WindowsAndMessaging::HICO
     // SAFETY: `dc` is a valid DC with a DIB selected; `hbitmap` is a valid
     // HBITMAP from `CreateDIBSection`. The previous bitmap (if any) is saved in
     // `_old` and will be restored implicitly when the DC is destroyed.
-    let _old = unsafe { SelectObject(dc, hbitmap) };
+    let _old = unsafe { SelectObject(dc, HGDIOBJ(hbitmap.0)) };
     unsafe {
         // SAFETY: `dc` is a valid DC with the DIB selected; `hicon` is a valid
         // HICON from `SHGetFileInfoW`; dimensions match the DIB; `HBRUSH::default()`
         // (NULL) means no background brush.
-        DrawIconEx(
+        let _ = DrawIconEx(
             dc,
             0,
             0,
@@ -584,9 +681,9 @@ pub(crate) fn hicon_to_rgba(hicon: windows::Win32::UI::WindowsAndMessaging::HICO
             SIZE,
             SIZE,
             0,
-            HBRUSH::default(),
+            Some(HBRUSH::default()),
             DI_NORMAL,
-        )
+        );
     };
     let mut bytes: Vec<u8> = Vec::with_capacity((SIZE * SIZE * 4) as usize);
     let src = bits as *const u8;
@@ -626,7 +723,9 @@ pub(crate) fn windows_icon_bytes(probe: &str, attributes: u32) -> Option<Vec<u8>
     use std::mem::size_of;
     use windows::core::PCWSTR;
     use windows::Win32::Storage::FileSystem::FILE_FLAGS_AND_ATTRIBUTES;
-    use windows::Win32::UI::Shell::{SHGetFileInfoW, SHFILEINFOW, SHGFI_ICON, SHGFI_SMALLICON, SHGFI_USEFILEATTRIBUTES};
+    use windows::Win32::UI::Shell::{
+        SHGetFileInfoW, SHFILEINFOW, SHGFI_ICON, SHGFI_SMALLICON, SHGFI_USEFILEATTRIBUTES,
+    };
 
     let mut shfi = SHFILEINFOW::default();
     let wide: Vec<u16> = probe.encode_utf16().chain(std::iter::once(0)).collect();
@@ -638,12 +737,12 @@ pub(crate) fn windows_icon_bytes(probe: &str, attributes: u32) -> Option<Vec<u8>
         SHGetFileInfoW(
             PCWSTR(wide.as_ptr()),
             FILE_FLAGS_AND_ATTRIBUTES(attributes),
-            &mut shfi,
+            Some(std::ptr::addr_of_mut!(shfi)),
             size_of::<SHFILEINFOW>() as u32,
             flags,
         )
     };
-    if ret == 0 || shfi.hIcon.0 == 0 {
+    if ret == 0 || shfi.hIcon.0.is_null() {
         return None;
     }
     hicon_to_rgba(shfi.hIcon)
@@ -660,8 +759,16 @@ pub(crate) fn base64_encode(data: &[u8]) -> String {
         let n = (b0 << 16) | (b1 << 8) | b2;
         out.push(ALPHABET[((n >> 18) & 0x3f) as usize] as char);
         out.push(ALPHABET[((n >> 12) & 0x3f) as usize] as char);
-        out.push(if chunk.len() > 1 { ALPHABET[((n >> 6) & 0x3f) as usize] as char } else { '=' });
-        out.push(if chunk.len() > 2 { ALPHABET[(n & 0x3f) as usize] as char } else { '=' });
+        out.push(if chunk.len() > 1 {
+            ALPHABET[((n >> 6) & 0x3f) as usize] as char
+        } else {
+            '='
+        });
+        out.push(if chunk.len() > 2 {
+            ALPHABET[(n & 0x3f) as usize] as char
+        } else {
+            '='
+        });
     }
     out
 }
@@ -752,12 +859,12 @@ pub(crate) fn native_browser_icon(exe_path: &str) -> Option<String> {
         SHGetFileInfoW(
             PCWSTR(wide.as_ptr()),
             FILE_FLAGS_AND_ATTRIBUTES(0x80), // FILE_ATTRIBUTE_NORMAL
-            &mut shfi,
+            Some(std::ptr::addr_of_mut!(shfi)),
             size_of::<SHFILEINFOW>() as u32,
             SHGFI_ICON | SHGFI_LARGEICON,
         )
     };
-    if ret == 0 || shfi.hIcon.0 == 0 {
+    if ret == 0 || shfi.hIcon.0.is_null() {
         return None;
     }
     let rgba = hicon_to_rgba(shfi.hIcon)?;
@@ -910,7 +1017,10 @@ mod tests {
         let bases = vec![base.clone()];
         assert!(path_is_protected(&base, &bases));
         assert!(path_is_protected(&nested, &bases));
-        assert!(!path_is_protected(&sibling, &bases), "prefix collision must not match");
+        assert!(
+            !path_is_protected(&sibling, &bases),
+            "prefix collision must not match"
+        );
         assert!(!path_is_protected(&std::env::temp_dir(), &bases));
     }
 
@@ -920,7 +1030,10 @@ mod tests {
         #[cfg(target_os = "windows")]
         {
             let bases = vec![std::path::PathBuf::from("C:\\Users\\Me\\Photos")];
-            assert!(path_is_protected(&std::path::PathBuf::from("c:\\users\\me\\photos\\a.jpg"), &bases));
+            assert!(path_is_protected(
+                &std::path::PathBuf::from("c:\\users\\me\\photos\\a.jpg"),
+                &bases
+            ));
         }
     }
 
@@ -1053,7 +1166,10 @@ mod tests {
         assert!(is_safe_url("https://example.com"));
         assert!(is_safe_url("http://example.com"));
         assert!(is_safe_url("mailto:a@b.c"));
-        assert!(is_safe_url("  https://example.com  "), "leading/trailing space is trimmed");
+        assert!(
+            is_safe_url("  https://example.com  "),
+            "leading/trailing space is trimmed"
+        );
         assert!(!is_safe_url("file:///etc/passwd"));
         assert!(!is_safe_url("javascript:alert(1)"));
         assert!(!is_safe_url("ftp://example.com"));
@@ -1133,7 +1249,10 @@ mod tests {
 
         // Verify it's detected as a directory, not a symlink
         let meta = std::fs::symlink_metadata(&junction).unwrap();
-        assert!(meta.is_dir() || meta.file_type().is_symlink(), "junction should appear as directory or symlink");
+        assert!(
+            meta.is_dir() || meta.file_type().is_symlink(),
+            "junction should appear as directory or symlink"
+        );
 
         // The target must survive any deletion attempt
         assert!(target.exists());
@@ -1155,7 +1274,8 @@ mod tests {
         let config_dir = config_base.join("diskraptor");
         std::fs::create_dir_all(&config_dir).unwrap();
         let settings = config_dir.join("settings.json");
-        let settings_content = serde_json::json!({ "protectedFolders": [protected.to_string_lossy()] }).to_string();
+        let settings_content =
+            serde_json::json!({ "protectedFolders": [protected.to_string_lossy()] }).to_string();
         std::fs::write(&settings, &settings_content).unwrap();
 
         // Debug: verify the settings file exists and has correct content
@@ -1164,7 +1284,11 @@ mod tests {
 
         // protected_delete_error should detect the protected folder
         let prot_err = protected_delete_error(&protected.to_string_lossy());
-        assert!(prot_err.is_some(), "protected_delete_error must return Some, got: {:?}", prot_err);
+        assert!(
+            prot_err.is_some(),
+            "protected_delete_error must return Some, got: {:?}",
+            prot_err
+        );
 
         // sanitize_delete_path should reject filesystem roots
         #[cfg(target_os = "windows")]
@@ -1196,7 +1320,10 @@ mod tests {
             let other = dir.join("other.txt");
             std::fs::write(&other, b"other").unwrap();
             symlink_file(&other, &file).unwrap();
-            assert!(!snap.still_matches(), "symlink swap must be detected on Windows");
+            assert!(
+                !snap.still_matches(),
+                "symlink swap must be detected on Windows"
+            );
 
             let _ = std::fs::remove_dir_all(&dir);
         }
@@ -1210,8 +1337,14 @@ mod tests {
             let valid = tmp.join("valid.txt");
             std::fs::write(&valid, b"x").unwrap();
 
-            assert!(validate_system_path(&format!("{}..\\..\\windows\\system32", tmp.to_string_lossy())).is_err());
-            assert!(validate_system_path(&format!("{}..\\valid.txt", tmp.to_string_lossy())).is_err());
+            assert!(validate_system_path(&format!(
+                "{}..\\..\\windows\\system32",
+                tmp.to_string_lossy()
+            ))
+            .is_err());
+            assert!(
+                validate_system_path(&format!("{}..\\valid.txt", tmp.to_string_lossy())).is_err()
+            );
             assert!(validate_system_path(&valid.to_string_lossy()).is_ok());
         }
     }
@@ -1230,11 +1363,7 @@ mod tests {
             "\\\\?\\UNC\\server\\share",
         ];
         #[cfg(not(target_os = "windows"))]
-        let dangerous = [
-            "",
-            "   ",
-            "/",
-        ];
+        let dangerous = ["", "   ", "/"];
         for t in dangerous {
             assert!(sanitize_delete_path(t).is_err(), "must reject {t:?}");
         }
@@ -1257,7 +1386,8 @@ mod tests {
         let config_dir = config_base.join("diskraptor");
         std::fs::create_dir_all(&config_dir).unwrap();
         let settings = config_dir.join("settings.json");
-        let settings_content = serde_json::json!({ "protectedFolders": [protected.to_string_lossy()] }).to_string();
+        let settings_content =
+            serde_json::json!({ "protectedFolders": [protected.to_string_lossy()] }).to_string();
         std::fs::write(&settings, &settings_content).unwrap();
 
         // Debug: verify the settings file exists and has correct content
@@ -1265,7 +1395,11 @@ mod tests {
         assert_eq!(read_back, settings_content);
 
         let err = protected_delete_error(&protected.join("data.txt").to_string_lossy());
-        assert!(err.is_some(), "protected_delete_error must return Some when folder is protected, got: {:?}", err);
+        assert!(
+            err.is_some(),
+            "protected_delete_error must return Some when folder is protected, got: {:?}",
+            err
+        );
         assert!(err.unwrap().user_message().contains("protected folder"));
 
         let err2 = protected_delete_error(&dir.join("unprotected.txt").to_string_lossy());

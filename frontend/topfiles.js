@@ -83,7 +83,7 @@ class TopFilesPanel {
       "log",
     ];
     if (badgeTypes.indexOf(ext) >= 0) {
-      return '<span class="file-type-badge ' + ext + '">' + ext + "</span>";
+      return ext;
     }
     return "";
   }
@@ -216,7 +216,7 @@ class TopFilesPanel {
   }
 
   render(topFiles, showDelete) {
-    this.tbody.innerHTML = "";
+    this.tbody.replaceChildren();
 
     if (!topFiles || topFiles.length === 0) {
       const tr = document.createElement("tr");
@@ -285,7 +285,7 @@ class TopFilesPanel {
             .getIcon(p, false)
             .then(function (ir) {
               if (typeof ir === "string" && ir.indexOf("data:") === 0) {
-                sp.innerHTML = "";
+                sp.replaceChildren();
                 const img = document.createElement("img");
                 img.src = ir;
                 img.style.cssText = "width:16px;height:16px;display:block;";
@@ -304,12 +304,13 @@ class TopFilesPanel {
       nameSpan.style.whiteSpace = "nowrap";
       nameSpan.title = entry.path || "";
       pathTd.appendChild(nameSpan);
-      // Add badge as innerHTML
-      const badgeHtml = this._getFileBadge(entry.path || "");
-      if (badgeHtml) {
-        const temp = document.createElement("span");
-        temp.innerHTML = badgeHtml;
-        pathTd.appendChild(temp.firstChild);
+      // Add badge (built via DOM so the label is text, never markup)
+      const badgeExt = this._getFileBadge(entry.path || "");
+      if (badgeExt) {
+        const badge = document.createElement("span");
+        badge.className = "file-type-badge " + badgeExt;
+        badge.textContent = badgeExt;
+        pathTd.appendChild(badge);
       }
       tr.appendChild(pathTd);
 
@@ -368,7 +369,7 @@ class TopFilesPanel {
   }
 
   clear() {
-    this.tbody.innerHTML = "";
+    this.tbody.replaceChildren();
   }
 
   _formatSize(bytes) {

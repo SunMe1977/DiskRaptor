@@ -5,9 +5,9 @@
 //! often the real cause of "Other" in the Storage settings. On non-macOS
 //! platforms the commands return an error so the UI can degrade gracefully.
 
+use crate::{cmds::settings::load_settings, cmds::settings::save_settings, JsonResult};
 #[cfg(target_os = "macos")]
 use tauri::Manager;
-use crate::{cmds::settings::save_settings, cmds::settings::load_settings, JsonResult};
 
 #[tauri::command]
 pub(crate) async fn list_apfs_volumes() -> JsonResult {
@@ -43,8 +43,7 @@ fn list_apfs_volumes_inner() -> JsonResult {
                 // Sealed system volumes report FreeSpace as 0; the container
                 // free space is the real answer there.
                 .or_else(|| {
-                    plist_key(&info, "APFSContainerFree")
-                        .and_then(|v| v.parse::<u64>().ok())
+                    plist_key(&info, "APFSContainerFree").and_then(|v| v.parse::<u64>().ok())
                 });
             // PurgeableSpace was removed from diskutil on modern macOS; derive
             // it from statvfs (f_bfree - f_bavail = space reserved for macOS).
@@ -116,7 +115,7 @@ fn mount_points() -> Vec<String> {
 /// Run a command, returning stdout as text.
 #[cfg(target_os = "macos")]
 fn run(cmd: &str, args: &[&str]) -> Option<String> {
-    let out = std::process::Command::new(cmd).args(args).output().ok()?;
+    let out = crate::proc::run_bounded_output(cmd, args, &[], std::time::Duration::from_secs(60))?;
     let mut s = String::from_utf8_lossy(&out.stdout).into_owned();
     if s.trim().is_empty() {
         s = String::from_utf8_lossy(&out.stderr).into_owned();
@@ -129,11 +128,17 @@ fn run(cmd: &str, args: &[&str]) -> Option<String> {
 fn statvfs_bytes(mount: &str) -> Option<(u64, u64)> {
     use std::ffi::CString;
     let c = CString::new(mount).ok()?;
+    // SAFETY: `libc::statvfs` is a plain C struct of scalars; all-zero is a valid bit pattern.
     let mut s: libc::statvfs = unsafe { std::mem::zeroed() };
+    // SAFETY: `c` is a live NUL-terminated CString owned by this scope; `&mut s` outlives the call.
     if unsafe { libc::statvfs(c.as_ptr(), &mut s) } != 0 {
         return None;
     }
-    let bsize = if s.f_frsize > 0 { s.f_frsize } else { s.f_bsize } as u64;
+    let bsize = if s.f_frsize > 0 {
+        s.f_frsize
+    } else {
+        s.f_bsize
+    } as u64;
     Some((s.f_blocks as u64 * bsize, s.f_bfree as u64 * bsize))
 }
 
@@ -143,14 +148,24 @@ fn statvfs_bytes(mount: &str) -> Option<(u64, u64)> {
 fn purgeable_from_statvfs(mount: &str) -> Option<u64> {
     use std::ffi::CString;
     let c = CString::new(mount).ok()?;
+    // SAFETY: `libc::statvfs` is a plain C struct of scalars; all-zero is a valid bit pattern.
     let mut s: libc::statvfs = unsafe { std::mem::zeroed() };
+    // SAFETY: `c` is a live NUL-terminated CString owned by this scope; `&mut s` outlives the call.
     if unsafe { libc::statvfs(c.as_ptr(), &mut s) } != 0 {
         return None;
     }
-    let bsize = if s.f_frsize > 0 { s.f_frsize } else { s.f_bsize } as u64;
+    let bsize = if s.f_frsize > 0 {
+        s.f_frsize
+    } else {
+        s.f_bsize
+    } as u64;
     let free = s.f_bfree as u64;
     let avail = s.f_bavail as u64;
-    if free > avail { Some((free - avail) * bsize) } else { None }
+    if free > avail {
+        Some((free - avail) * bsize)
+    } else {
+        None
+    }
 }
 
 /// Extract the XML element value that follows `<key>KEY</key>` in a plist,
@@ -240,7 +255,10 @@ fn flush_snapshot(
         return;
     }
     // Local TM snapshots are reported separately via tmutil.
-    if name.as_deref().is_some_and(|n| n.starts_with("com.apple.TimeMachine.")) {
+    if name
+        .as_deref()
+        .is_some_and(|n| n.starts_with("com.apple.TimeMachine."))
+    {
         return;
     }
     let size = size.take();
@@ -282,7 +300,10 @@ pub(crate) fn get_apfs_schedule(state: tauri::State<'_, crate::AppState>) -> Jso
 }
 
 #[tauri::command]
-pub(crate) fn set_apfs_schedule(state: tauri::State<'_, crate::AppState>, schedule: serde_json::Value) -> JsonResult {
+pub(crate) fn set_apfs_schedule(
+    state: tauri::State<'_, crate::AppState>,
+    schedule: serde_json::Value,
+) -> JsonResult {
     let _ = save_settings(state, serde_json::json!({ "apfs_schedule": schedule }));
     JsonResult::ok_empty()
 }
@@ -305,15 +326,23 @@ pub(crate) async fn run_apfs_cleanup(app: tauri::AppHandle) -> JsonResult {
                 .duration_since(std::time::UNIX_EPOCH)
                 .map(|d| d.as_secs())
                 .unwrap_or(0);
-            let last_run = schedule.get("last_run").and_then(|v| v.as_u64()).unwrap_or(0);
+            let last_run = schedule
+                .get("last_run")
+                .and_then(|v| v.as_u64())
+                .unwrap_or(0);
             let frequency_hours = match schedule.get("frequency").and_then(|v| v.as_str()) {
                 Some("weekly") => 168,
                 _ => 24,
             };
             if now - last_run < frequency_hours * 3600 {
-                return JsonResult::ok(serde_json::json!({ "status": "skipped", "reason": "Not due yet" }));
+                return JsonResult::ok(
+                    serde_json::json!({ "status": "skipped", "reason": "Not due yet" }),
+                );
             }
-            let retention_days = schedule.get("retention_days").and_then(|v| v.as_u64()).unwrap_or(7);
+            let retention_days = schedule
+                .get("retention_days")
+                .and_then(|v| v.as_u64())
+                .unwrap_or(7);
             let cutoff = now - retention_days * 86400;
             let mut deleted = 0;
             for mount in mount_points() {
@@ -336,7 +365,10 @@ pub(crate) async fn run_apfs_cleanup(app: tauri::AppHandle) -> JsonResult {
             }
             let mut updated = schedule.clone();
             updated["last_run"] = serde_json::Value::Number(serde_json::Number::from(now));
-            let _ = save_settings(app.state::<crate::AppState>(), serde_json::json!({ "apfs_schedule": updated }));
+            let _ = save_settings(
+                app.state::<crate::AppState>(),
+                serde_json::json!({ "apfs_schedule": updated }),
+            );
             JsonResult::ok(serde_json::json!({ "status": "ok", "deleted": deleted }))
         })
         .await
@@ -352,15 +384,21 @@ pub(crate) async fn run_apfs_cleanup(app: tauri::AppHandle) -> JsonResult {
 #[cfg(target_os = "macos")]
 fn parse_tm_date(s: &str) -> Option<u64> {
     let parts: Vec<&str> = s.split('.').collect();
-    if parts.len() < 2 { return None; }
+    if parts.len() < 2 {
+        return None;
+    }
     let date_part = parts[parts.len() - 1];
     let nums: Vec<&str> = date_part.split('-').collect();
-    if nums.len() < 4 { return None; }
+    if nums.len() < 4 {
+        return None;
+    }
     let year = nums[0].parse::<i64>().ok()?;
     let month = nums[1].parse::<u32>().ok()?;
     let day = nums[2].parse::<u32>().ok()?;
     let time = nums[3];
-    if time.len() < 6 { return None; }
+    if time.len() < 6 {
+        return None;
+    }
     let hour = time[0..2].parse::<u32>().ok()?;
     let min = time[2..4].parse::<u32>().ok()?;
     let sec = time[4..6].parse::<u32>().ok()?;
@@ -368,4 +406,3 @@ fn parse_tm_date(s: &str) -> Option<u64> {
     let secs = days * 86400 + (hour as i64) * 3600 + (min as i64) * 60 + (sec as i64);
     Some(secs.max(0) as u64)
 }
-

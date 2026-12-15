@@ -63,14 +63,25 @@ pub fn build_native_menu<R: tauri::Runtime>(
     app: &tauri::AppHandle<R>,
 ) -> tauri::Result<tauri::menu::Menu<R>> {
     use tauri::menu::{
-        IsMenuItem, Menu, MenuItem, PredefinedMenuItem, Submenu, HELP_SUBMENU_ID,
-        WINDOW_SUBMENU_ID,
+        IsMenuItem, Menu, MenuItem, PredefinedMenuItem, Submenu, HELP_SUBMENU_ID, WINDOW_SUBMENU_ID,
     };
 
     let s = current_strings(app);
 
-    let about = MenuItem::with_id(app, "about", tr(&s, "about.title", "About DiskRaptor"), true, None::<&str>)?;
-    let settings = MenuItem::with_id(app, "settings", tr(&s, "menu.settings", "Settings…"), true, Some("CmdOrCtrl+,"))?;
+    let about = MenuItem::with_id(
+        app,
+        "about",
+        tr(&s, "about.title", "About DiskRaptor"),
+        true,
+        None::<&str>,
+    )?;
+    let settings = MenuItem::with_id(
+        app,
+        "settings",
+        tr(&s, "menu.settings", "Settings…"),
+        true,
+        Some("CmdOrCtrl+,"),
+    )?;
 
     let app_submenu = Submenu::with_items(
         app,
@@ -91,11 +102,35 @@ pub fn build_native_menu<R: tauri::Runtime>(
         ],
     )?;
 
-    let view_pie = MenuItem::with_id(app, "view_pie", tr(&s, "diagram.pie", "Pie Chart"), true, Some("CmdOrCtrl+1"))?;
-    let view_galaxy = MenuItem::with_id(app, "view_galaxy", tr(&s, "menu.galaxy", "Galaxy"), true, Some("CmdOrCtrl+3"))?;
-    let view_treemap = MenuItem::with_id(app, "view_treemap", tr(&s, "diagram.treemap", "Treemap"), true, Some("CmdOrCtrl+4"))?;
+    let view_pie = MenuItem::with_id(
+        app,
+        "view_pie",
+        tr(&s, "diagram.pie", "Pie Chart"),
+        true,
+        Some("CmdOrCtrl+1"),
+    )?;
+    let view_galaxy = MenuItem::with_id(
+        app,
+        "view_galaxy",
+        tr(&s, "menu.galaxy", "Galaxy"),
+        true,
+        Some("CmdOrCtrl+3"),
+    )?;
+    let view_treemap = MenuItem::with_id(
+        app,
+        "view_treemap",
+        tr(&s, "diagram.treemap", "Treemap"),
+        true,
+        Some("CmdOrCtrl+4"),
+    )?;
 
-    let lang_auto = MenuItem::with_id(app, "lang_auto", tr(&s, "lang.auto", "Auto (System)"), true, None::<&str>)?;
+    let lang_auto = MenuItem::with_id(
+        app,
+        "lang_auto",
+        tr(&s, "lang.auto", "Auto (System)"),
+        true,
+        None::<&str>,
+    )?;
     let lang_sep = PredefinedMenuItem::separator(app)?;
     let mut lang_items_owned: Vec<tauri::menu::MenuItem<R>> =
         Vec::with_capacity(MENU_LANGUAGES.len());
@@ -106,7 +141,8 @@ pub fn build_native_menu<R: tauri::Runtime>(
     for item in &lang_items_owned {
         lang_items.push(item);
     }
-    let lang_submenu = Submenu::with_items(app, tr(&s, "menu.language", "Language"), true, &lang_items)?;
+    let lang_submenu =
+        Submenu::with_items(app, tr(&s, "menu.language", "Language"), true, &lang_items)?;
 
     let view_submenu = Submenu::with_items(
         app,
@@ -123,31 +159,111 @@ pub fn build_native_menu<R: tauri::Runtime>(
         ],
     )?;
 
-    let scan_dl =
-        MenuItem::with_id(app, "scan_downloads", tr(&s, "tools.scan_downloads", "Scan Downloads"), true, None::<&str>)?;
-    let scan_trash = MenuItem::with_id(app, "scan_trash", tr(&s, "tools.scan_trash", "Scan Trash"), true, None::<&str>)?;
-    let trash_recovery =
-        MenuItem::with_id(app, "trash_recovery", tr(&s, "trash.title", "Trash Recovery…"), true, None::<&str>)?;
-    let find_files = MenuItem::with_id(app, "find_files", tr(&s, "menu.find_files", "Find Files…"), true, None::<&str>)?;
-    let empty_folders =
-        MenuItem::with_id(app, "empty_folders", tr(&s, "menu.empty_folders", "Empty Folders…"), true, None::<&str>)?;
-    let cleanup_dl =
-        MenuItem::with_id(app, "cleanup_downloads", tr(&s, "menu.cleanup_downloads", "Downloads Cleanup"), true, None::<&str>)?;
-    let smart_tools =
-        MenuItem::with_id(app, "smart_tools", tr(&s, "smart.title", "S.M.A.R.T. Tools…"), true, None::<&str>)?;
-    let browser_tools =
-        MenuItem::with_id(app, "browser_tools", tr(&s, "menu.browser_tools", "Clean Browser Tools…"), true, None::<&str>)?;
-    let apfs_snapshots =
-        MenuItem::with_id(app, "apfs_snapshots", tr(&s, "menu.apfs_snapshots", "APFS & Purgeable…"), true, None::<&str>)?;
-    let find_dupes =
-        MenuItem::with_id(app, "find_duplicates", tr(&s, "tools.find_duplicates", "Find Duplicate Files…"), true, Some("CmdOrCtrl+D"))?;
-    let export_html =
-        MenuItem::with_id(app, "export_html", tr(&s, "menu.export_html", "Export HTML Report…"), true, None::<&str>)?;
-    let preferences =
-        MenuItem::with_id(app, "preferences", tr(&s, "menu.preferences", "Preferences…"), true, None::<&str>)?;
-    let clear_scan = MenuItem::with_id(app, "clear_scan", tr(&s, "menu.clear_scan", "Clear Scan"), true, None::<&str>)?;
-    let empty_trash = MenuItem::with_id(app, "empty_trash", tr(&s, "tools.empty_trash", "Empty Trash…"), true, None::<&str>)?;
-    let exit_app_item = MenuItem::with_id(app, "menu_exit", tr(&s, "menu.exit", "Exit"), true, Some("CmdOrCtrl+Q"))?;
+    let scan_dl = MenuItem::with_id(
+        app,
+        "scan_downloads",
+        tr(&s, "tools.scan_downloads", "Scan Downloads"),
+        true,
+        None::<&str>,
+    )?;
+    let scan_trash = MenuItem::with_id(
+        app,
+        "scan_trash",
+        tr(&s, "tools.scan_trash", "Scan Trash"),
+        true,
+        None::<&str>,
+    )?;
+    let trash_recovery = MenuItem::with_id(
+        app,
+        "trash_recovery",
+        tr(&s, "trash.title", "Trash Recovery…"),
+        true,
+        None::<&str>,
+    )?;
+    let find_files = MenuItem::with_id(
+        app,
+        "find_files",
+        tr(&s, "menu.find_files", "Find Files…"),
+        true,
+        None::<&str>,
+    )?;
+    let empty_folders = MenuItem::with_id(
+        app,
+        "empty_folders",
+        tr(&s, "menu.empty_folders", "Empty Folders…"),
+        true,
+        None::<&str>,
+    )?;
+    let cleanup_dl = MenuItem::with_id(
+        app,
+        "cleanup_downloads",
+        tr(&s, "menu.cleanup_downloads", "Downloads Cleanup"),
+        true,
+        None::<&str>,
+    )?;
+    let smart_tools = MenuItem::with_id(
+        app,
+        "smart_tools",
+        tr(&s, "smart.title", "S.M.A.R.T. Tools…"),
+        true,
+        None::<&str>,
+    )?;
+    let browser_tools = MenuItem::with_id(
+        app,
+        "browser_tools",
+        tr(&s, "menu.browser_tools", "Clean Browser Tools…"),
+        true,
+        None::<&str>,
+    )?;
+    let apfs_snapshots = MenuItem::with_id(
+        app,
+        "apfs_snapshots",
+        tr(&s, "menu.apfs_snapshots", "APFS & Purgeable…"),
+        true,
+        None::<&str>,
+    )?;
+    let find_dupes = MenuItem::with_id(
+        app,
+        "find_duplicates",
+        tr(&s, "tools.find_duplicates", "Find Duplicate Files…"),
+        true,
+        Some("CmdOrCtrl+D"),
+    )?;
+    let export_html = MenuItem::with_id(
+        app,
+        "export_html",
+        tr(&s, "menu.export_html", "Export HTML Report…"),
+        true,
+        None::<&str>,
+    )?;
+    let preferences = MenuItem::with_id(
+        app,
+        "preferences",
+        tr(&s, "menu.preferences", "Preferences…"),
+        true,
+        None::<&str>,
+    )?;
+    let clear_scan = MenuItem::with_id(
+        app,
+        "clear_scan",
+        tr(&s, "menu.clear_scan", "Clear Scan"),
+        true,
+        None::<&str>,
+    )?;
+    let empty_trash = MenuItem::with_id(
+        app,
+        "empty_trash",
+        tr(&s, "tools.empty_trash", "Empty Trash…"),
+        true,
+        None::<&str>,
+    )?;
+    let exit_app_item = MenuItem::with_id(
+        app,
+        "menu_exit",
+        tr(&s, "menu.exit", "Exit"),
+        true,
+        Some("CmdOrCtrl+Q"),
+    )?;
     let tools_submenu = Submenu::with_items(
         app,
         tr(&s, "menu.tools", "Tools"),
@@ -202,9 +318,20 @@ pub fn build_native_menu<R: tauri::Runtime>(
         ],
     )?;
 
-    let check_updates =
-        MenuItem::with_id(app, "check_updates", tr(&s, "menu.check_updates", "Check for Updates…"), true, None::<&str>)?;
-    let help_about = MenuItem::with_id(app, "about_help", tr(&s, "about.title", "About DiskRaptor"), true, Some("CmdOrCtrl+I"))?;
+    let check_updates = MenuItem::with_id(
+        app,
+        "check_updates",
+        tr(&s, "menu.check_updates", "Check for Updates…"),
+        true,
+        None::<&str>,
+    )?;
+    let help_about = MenuItem::with_id(
+        app,
+        "about_help",
+        tr(&s, "about.title", "About DiskRaptor"),
+        true,
+        Some("CmdOrCtrl+I"),
+    )?;
     let help_submenu = Submenu::with_id_and_items(
         app,
         HELP_SUBMENU_ID,
@@ -237,9 +364,27 @@ pub fn build_tray_menu<R: tauri::Runtime>(
     use tauri::menu::{IsMenuItem, Menu, MenuItem};
 
     let s = current_strings(app);
-    let open = MenuItem::with_id(app, "tray_open", tr(&s, "menu.tray_open", "Open DiskRaptor"), true, None::<&str>)?;
-    let last_scan = MenuItem::with_id(app, "tray_lastscan", tr(&s, "menu.tray_last_scan", "Open Last Scan"), true, None::<&str>)?;
-    let tray_exit = MenuItem::with_id(app, "tray_exit", tr(&s, "menu.exit", "Exit"), true, None::<&str>)?;
+    let open = MenuItem::with_id(
+        app,
+        "tray_open",
+        tr(&s, "menu.tray_open", "Open DiskRaptor"),
+        true,
+        None::<&str>,
+    )?;
+    let last_scan = MenuItem::with_id(
+        app,
+        "tray_lastscan",
+        tr(&s, "menu.tray_last_scan", "Open Last Scan"),
+        true,
+        None::<&str>,
+    )?;
+    let tray_exit = MenuItem::with_id(
+        app,
+        "tray_exit",
+        tr(&s, "menu.exit", "Exit"),
+        true,
+        None::<&str>,
+    )?;
     Menu::with_items(app, &[&open as &dyn IsMenuItem<R>, &last_scan, &tray_exit])
 }
 
@@ -250,7 +395,11 @@ pub fn handle_menu_event<R: tauri::Runtime>(app: &tauri::AppHandle<R>, id: &str)
             let _ = win.eval(js);
         }
     };
-    let click = |sel: &str| run(&format!("var e=document.querySelector(\"{sel}\");if(e)e.click();"));
+    let click = |sel: &str| {
+        run(&format!(
+            "var e=document.querySelector(\"{sel}\");if(e)e.click();"
+        ))
+    };
     match id {
         "show_main_window" => {
             crate::window::show_main_window(app);
@@ -276,8 +425,12 @@ pub fn handle_menu_event<R: tauri::Runtime>(app: &tauri::AppHandle<R>, id: &str)
             app.exit(0);
         }
         "check_updates" => run("if(window.__checkUpdate)window.__checkUpdate();"),
-        "settings" => run("var s=document.getElementById('settings-overlay');if(s)s.style.display='flex';"),
-        "about" | "about_help" => run("var o=document.getElementById('about-overlay');if(o)o.classList.add('active');"),
+        "settings" => {
+            run("var s=document.getElementById('settings-overlay');if(s)s.style.display='flex';")
+        }
+        "about" | "about_help" => {
+            run("var o=document.getElementById('about-overlay');if(o)o.classList.add('active');")
+        }
         "lang_auto" => run("if(window.I18N)window.I18N.setLocale('auto');"),
         _ => {
             if let Some(code) = id.strip_prefix("lang_") {

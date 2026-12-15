@@ -1,8 +1,8 @@
-﻿//! Trash listing / empty / restore commands.
+//! Trash listing / empty / restore commands.
 
-use crate::JsonResult;
 #[cfg(target_os = "macos")]
 use crate::cmds::system::in_mac_sandbox;
+use crate::JsonResult;
 
 #[tauri::command]
 pub async fn empty_trash() -> JsonResult {
@@ -26,13 +26,23 @@ fn empty_trash_inner() -> JsonResult {
                     for entry in entries.flatten() {
                         let p = entry.path();
                         let name = entry.file_name();
-                        if name.to_string_lossy().starts_with('.') { continue; }
+                        if name.to_string_lossy().starts_with('.') {
+                            continue;
+                        }
                         had_visible = true;
-                        let r = if p.is_dir() { std::fs::remove_dir_all(&p) } else { std::fs::remove_file(&p) };
-                        if r.is_ok() { removed_any = true; }
+                        let r = if p.is_dir() {
+                            std::fs::remove_dir_all(&p)
+                        } else {
+                            std::fs::remove_file(&p)
+                        };
+                        if r.is_ok() {
+                            removed_any = true;
+                        }
                     }
                     if had_visible && !removed_any {
-                        return JsonResult::err("Failed to empty the Trash (items may be in use or locked).");
+                        return JsonResult::err(
+                            "Failed to empty the Trash (items may be in use or locked).",
+                        );
                     }
                     return JsonResult::ok_empty();
                 }
@@ -51,7 +61,10 @@ fn empty_trash_inner() -> JsonResult {
     }
     #[cfg(target_os = "linux")]
     {
-        let gio_ok = match std::process::Command::new("gio").args(["trash", "--empty"]).status() {
+        let gio_ok = match std::process::Command::new("gio")
+            .args(["trash", "--empty"])
+            .status()
+        {
             Ok(s) => s.success(),
             Err(_) => false,
         };
@@ -69,7 +82,10 @@ fn empty_trash_inner() -> JsonResult {
         if gio_ok && failures.is_empty() {
             JsonResult::ok_empty()
         } else if !failures.is_empty() {
-            JsonResult::err(format!("Trash could not be fully emptied: {}", failures.join("; ")))
+            JsonResult::err(format!(
+                "Trash could not be fully emptied: {}",
+                failures.join("; ")
+            ))
         } else {
             // `gio` missing/failed but there was nothing left to remove.
             JsonResult::ok_empty()
@@ -80,22 +96,25 @@ fn empty_trash_inner() -> JsonResult {
         // Native shell API — no `cmd` subprocess. Removes all of the user's
         // recycle bins (the flag combination suppresses confirm/progress/sound).
         use windows::core::PCWSTR;
-        use windows::Win32::Foundation::HWND;
         use windows::Win32::UI::Shell::{
             SHEmptyRecycleBinW, SHERB_NOCONFIRMATION, SHERB_NOPROGRESSUI, SHERB_NOSOUND,
         };
         // SHEmptyRecycleBinW returns S_OK on success, S_FALSE when the bin was
         // already empty. Report a real failure (e.g. ERROR_ACCESS_DENIED) rather
         // than always telling the UI the bin was emptied.
+        // SAFETY: null HWND = current-desktop recycle bin; root path below is NUL-terminated UTF-16 or null.
         match unsafe {
             SHEmptyRecycleBinW(
-                HWND::default(),
+                None,
                 PCWSTR::null(),
                 SHERB_NOCONFIRMATION | SHERB_NOPROGRESSUI | SHERB_NOSOUND,
             )
         } {
             Ok(()) => JsonResult::ok_empty(),
-            Err(e) => JsonResult::err(format!("Failed to empty the Recycle Bin (0x{:08X}).", e.code().0)),
+            Err(e) => JsonResult::err(format!(
+                "Failed to empty the Recycle Bin (0x{:08X}).",
+                e.code().0
+            )),
         }
     }
     #[cfg(not(any(target_os = "macos", target_os = "linux", target_os = "windows")))]
@@ -114,10 +133,22 @@ pub async fn list_trash() -> JsonResult {
 
 fn list_trash_inner() -> JsonResult {
     let items = {
-        #[cfg(target_os = "macos")] { list_trash_macos() }
-        #[cfg(target_os = "linux")] { list_trash_linux() }
-        #[cfg(target_os = "windows")] { list_trash_windows() }
-        #[cfg(not(any(target_os = "macos", target_os = "linux", target_os = "windows")))] { Vec::new() }
+        #[cfg(target_os = "macos")]
+        {
+            list_trash_macos()
+        }
+        #[cfg(target_os = "linux")]
+        {
+            list_trash_linux()
+        }
+        #[cfg(target_os = "windows")]
+        {
+            list_trash_windows()
+        }
+        #[cfg(not(any(target_os = "macos", target_os = "linux", target_os = "windows")))]
+        {
+            Vec::new()
+        }
     };
     JsonResult::ok(serde_json::Value::Array(items))
 }
@@ -150,7 +181,11 @@ fn list_trash_windows() -> Vec<serde_json::Value> {
         }
     }
     for (i_path, meta) in i_entries {
-        let i_name = i_path.file_name().unwrap_or_default().to_string_lossy().to_string();
+        let i_name = i_path
+            .file_name()
+            .unwrap_or_default()
+            .to_string_lossy()
+            .to_string();
         let suffix = i_name.strip_prefix("$I").unwrap_or_default();
         let data = bin.join(format!("$R{}", suffix));
         let is_dir = data.is_dir();
@@ -187,7 +222,10 @@ fn list_trash_windows() -> Vec<serde_json::Value> {
                 continue;
             }
             let is_dir = e.path().is_dir();
-            let size = e.metadata().map(|m| if is_dir { 0 } else { m.len() }).unwrap_or(0);
+            let size = e
+                .metadata()
+                .map(|m| if is_dir { 0 } else { m.len() })
+                .unwrap_or(0);
             items.push(serde_json::json!({
                 "name": fname,
                 "path": path_str,
@@ -201,21 +239,52 @@ fn list_trash_windows() -> Vec<serde_json::Value> {
     items
 }
 
-/// The current user's recycle-bin directory (`C:\$Recycle.Bin\<sid>`) via the
-/// native Known Folder API — no SID discovery or subprocess.
+/// The current user's recycle-bin directory (`C:\$Recycle.Bin\<sid>`).
+///
+/// The Recycle Bin known folder (`FOLDERID_RecycleBinFolder`) is *virtual*:
+/// `SHGetKnownFolderPath` can return the shell parsing name (`::{645FF040-…}`)
+/// rather than the physical `$Recycle.Bin\<SID>` directory the scanner can
+/// actually walk. Prefer a real directory, and fall back to enumerating the
+/// system drive's `$Recycle.Bin` container when the known-folder path is
+/// virtual or missing.
 #[cfg(target_os = "windows")]
 pub(crate) fn current_user_recycle_bin() -> Option<std::path::PathBuf> {
-    use windows::Win32::Foundation::HANDLE;
-    use windows::Win32::System::Com::CoTaskMemFree;
-    use windows::Win32::UI::Shell::{SHGetKnownFolderPath, FOLDERID_RecycleBinFolder};
+    if let Some(p) = known_folder_recycle_bin() {
+        let s = p.to_string_lossy().to_string();
+        if !s.starts_with("::{") && p.is_dir() {
+            return Some(p);
+        }
+    }
+    physical_recycle_bin()
+}
 
-    let path = unsafe { SHGetKnownFolderPath(&FOLDERID_RecycleBinFolder, 0, HANDLE::default()) };
+/// `SHGetKnownFolderPath(FOLDERID_RecycleBinFolder)` — best-effort; may return
+/// a virtual parsing name instead of a filesystem path.
+#[cfg(target_os = "windows")]
+fn known_folder_recycle_bin() -> Option<std::path::PathBuf> {
+    use windows::Win32::System::Com::CoTaskMemFree;
+    use windows::Win32::UI::Shell::{FOLDERID_RecycleBinFolder, SHGetKnownFolderPath};
+
+    // SAFETY: windows crate returns an owned PWSTR on success; freed below with CoTaskMemFree (matching allocator).
+    let path = unsafe {
+        SHGetKnownFolderPath(
+            &FOLDERID_RecycleBinFolder,
+            windows::Win32::UI::Shell::KNOWN_FOLDER_FLAG(0),
+            None,
+        )
+    };
     let s = match path {
         Ok(p) => {
-            let s = if p.is_null() { None } else { unsafe { p.to_string().ok() } };
+            // SAFETY: non-null PWSTR from SHGetKnownFolderPath points at a NUL-terminated wide string.
+            let s = if p.is_null() {
+                None
+            } else {
+                unsafe { p.to_string().ok() }
+            };
             if !p.is_null() {
                 unsafe {
-                    CoTaskMemFree(p.0 as *const std::ffi::c_void);
+                    // SAFETY: `p` came from SHGetKnownFolderPath and is freed exactly once, with its matching allocator.
+                    CoTaskMemFree(Some(p.0 as *const std::ffi::c_void));
                 }
             }
             s
@@ -223,6 +292,27 @@ pub(crate) fn current_user_recycle_bin() -> Option<std::path::PathBuf> {
         Err(_) => None,
     };
     s.map(std::path::PathBuf::from)
+}
+
+/// Find the physical `$Recycle.Bin\<SID>` directory on the system drive by
+/// enumerating the container and skipping the SYSTEM account (`S-1-5-18`) and
+/// 8.3 short-name aliases (`S-1-5-~1`). Good enough for a single-user box;
+/// the known-folder API above remains the primary path.
+#[cfg(target_os = "windows")]
+fn physical_recycle_bin() -> Option<std::path::PathBuf> {
+    let system_drive = std::env::var("SystemDrive").unwrap_or_else(|_| "C:".to_string());
+    let rb = std::path::PathBuf::from(format!("{}\\$Recycle.Bin", system_drive));
+    let entries = std::fs::read_dir(&rb).ok()?;
+    for e in entries.flatten() {
+        let name = e.file_name().to_string_lossy().to_string();
+        if name == "S-1-5-18" || name.contains('~') {
+            continue;
+        }
+        if name.starts_with("S-1-5-") && e.file_type().map(|t| t.is_dir()).unwrap_or(false) {
+            return Some(e.path());
+        }
+    }
+    None
 }
 
 /// Decoded contents of a Windows `$I` recycle-bin metadata file.
@@ -233,23 +323,32 @@ struct IMetadata {
     original_path: String,
 }
 
-/// Parse a `$I*` file: 8-byte header, 8-byte size, 8-byte FILETIME, then the
-/// original path as UTF-16LE. Pure filesystem parsing — no PowerShell/COM.
+/// Parse a `$I*` file: 8-byte header, 8-byte size, 8-byte FILETIME, a 4-byte
+/// path length, then the original path as UTF-16LE. Pure filesystem parsing —
+/// no PowerShell/COM.
 #[cfg(target_os = "windows")]
 fn parse_i_metadata(path: &std::path::Path) -> Option<IMetadata> {
     use std::io::Read;
     let mut data = Vec::new();
-    std::fs::File::open(path).ok()?.read_to_end(&mut data).ok()?;
-    if data.len() < 24 {
+    std::fs::File::open(path)
+        .ok()?
+        .read_to_end(&mut data)
+        .ok()?;
+    // header (8) + size (8) + FILETIME (8) + path length (4) = 28 bytes minimum.
+    if data.len() < 28 {
         return None;
     }
     let original_size = u64::from_le_bytes(data[8..16].try_into().ok()?);
     let filetime = u64::from_le_bytes(data[16..24].try_into().ok()?);
-    // FILETIME: 100ns intervals since 1601-01-01 UTC.
-    let unix_secs = filetime.saturating_sub(11_644_473_600_000_000_000) / 10_000_000;
-    let mut wide = Vec::new();
-    let mut i = 24;
-    while i + 1 < data.len() {
+    // FILETIME: 100ns intervals since 1601-01-01 UTC; 116_444_736_000_000_000
+    // is the 1601 → 1970 offset.
+    let unix_secs = filetime.saturating_sub(116_444_736_000_000_000) / 10_000_000;
+    // The path length field counts UTF-16 code units (2 bytes each), not bytes.
+    let path_len = u32::from_le_bytes(data[24..28].try_into().ok()?) as usize;
+    let byte_end = (28 + path_len.saturating_mul(2)).min(data.len());
+    let mut wide = Vec::with_capacity(path_len);
+    let mut i = 28;
+    while i + 1 < byte_end {
         let code = u16::from_le_bytes([data[i], data[i + 1]]);
         if code == 0 {
             break;
@@ -274,7 +373,11 @@ fn unix_secs_to_iso(unix_secs: u64) -> String {
     }
     let days = (unix_secs / 86_400) as i64;
     let secs_of_day = unix_secs % 86_400;
-    let (h, m, s) = (secs_of_day / 3600, (secs_of_day % 3600) / 60, secs_of_day % 60);
+    let (h, m, s) = (
+        secs_of_day / 3600,
+        (secs_of_day % 3600) / 60,
+        secs_of_day % 60,
+    );
     // Howard Hinnant's days_from_civil inverse.
     let z = days + 719_468;
     let era = if z >= 0 { z } else { z - 146_096 } / 146_097;
@@ -291,12 +394,16 @@ fn unix_secs_to_iso(unix_secs: u64) -> String {
 
 #[cfg(target_os = "linux")]
 fn list_trash_linux() -> Vec<serde_json::Value> {
-    let trash_dir = dirs::home_dir().unwrap_or_default().join(".local/share/Trash/files");
+    let trash_dir = dirs::home_dir()
+        .unwrap_or_default()
+        .join(".local/share/Trash/files");
     let mut items = Vec::new();
     if let Ok(entries) = std::fs::read_dir(&trash_dir) {
         for entry in entries.flatten() {
             let name = entry.file_name().to_string_lossy().to_string();
-            if name.starts_with('.') { continue; }
+            if name.starts_with('.') {
+                continue;
+            }
             let meta = entry.metadata().ok();
             let is_dir = meta.as_ref().map(|m| m.is_dir()).unwrap_or(false);
             let size = if is_dir {
@@ -405,7 +512,10 @@ fn restore_trash_inner(
         None => {
             // Fallback: home directory, named after the trashed file.
             let home = dirs::home_dir().unwrap_or_default();
-            let fname = src.file_name().and_then(|n| n.to_str()).unwrap_or("restored");
+            let fname = src
+                .file_name()
+                .and_then(|n| n.to_str())
+                .unwrap_or("restored");
             home.join(fname)
         }
     };
@@ -579,14 +689,7 @@ fn system_critical_dirs() -> Vec<String> {
     {
         deny.extend(
             [
-                "/System",
-                "/Library",
-                "/etc",
-                "/usr",
-                "/var",
-                "/private",
-                "/bin",
-                "/sbin",
+                "/System", "/Library", "/etc", "/usr", "/var", "/private", "/bin", "/sbin",
                 "/cores",
             ]
             .iter()
@@ -643,6 +746,38 @@ mod tests {
         assert!(!is_safe_restore_target(&p));
     }
 
+    #[cfg(target_os = "windows")]
+    #[test]
+    fn parse_i_metadata_decodes_v2_format() {
+        use std::io::Write;
+        let dir = std::env::temp_dir().join("dr-i-meta-test");
+        let _ = std::fs::create_dir_all(&dir);
+        let p = dir.join("$ITEST123");
+        let mut f = std::fs::File::create(&p).unwrap();
+        // v2: header(8) + size(8) + FILETIME(8) + path length(4, UTF-16 units)
+        //      + UTF-16LE path.
+        f.write_all(&2u64.to_le_bytes()).unwrap();
+        f.write_all(&12345u64.to_le_bytes()).unwrap();
+        let filetime = 116_444_736_000_000_000u64 + 1_700_000_000 * 10_000_000;
+        f.write_all(&filetime.to_le_bytes()).unwrap();
+        let path = "C:\\Users\\test\\file.txt";
+        let utf16: Vec<u16> = path.encode_utf16().collect();
+        f.write_all(&(utf16.len() as u32).to_le_bytes()).unwrap();
+        for c in &utf16 {
+            f.write_all(&c.to_le_bytes()).unwrap();
+        }
+        f.flush().unwrap();
+        drop(f);
+
+        let meta = parse_i_metadata(&p).unwrap();
+        assert_eq!(meta.original_size, 12345);
+        assert_eq!(meta.original_path, path);
+        assert!(!meta.deleted_at.is_empty(), "deleted_at must be populated");
+
+        let _ = std::fs::remove_file(&p);
+        let _ = std::fs::remove_dir(&dir);
+    }
+
     #[test]
     fn restore_target_rejects_filesystem_and_drive_roots() {
         // Root of the current volume (path whose parent == itself).
@@ -691,16 +826,37 @@ mod tests {
     fn path_within_or_equal_matches_prefix() {
         #[cfg(target_os = "windows")]
         {
-            assert!(path_is_within_or_equal("C:\\Windows", &std::path::PathBuf::from("c:\\WINDOWS\\System32")));
-            assert!(path_is_within_or_equal("C:\\Windows", &std::path::PathBuf::from("C:\\Windows")));
-            assert!(!path_is_within_or_equal("C:\\Windows", &std::path::PathBuf::from("C:\\WindowsStuff")));
-            assert!(!path_is_within_or_equal("C:\\Windows", &std::path::PathBuf::from("D:\\Windows\\System32")));
+            assert!(path_is_within_or_equal(
+                "C:\\Windows",
+                &std::path::PathBuf::from("c:\\WINDOWS\\System32")
+            ));
+            assert!(path_is_within_or_equal(
+                "C:\\Windows",
+                &std::path::PathBuf::from("C:\\Windows")
+            ));
+            assert!(!path_is_within_or_equal(
+                "C:\\Windows",
+                &std::path::PathBuf::from("C:\\WindowsStuff")
+            ));
+            assert!(!path_is_within_or_equal(
+                "C:\\Windows",
+                &std::path::PathBuf::from("D:\\Windows\\System32")
+            ));
         }
         #[cfg(not(target_os = "windows"))]
         {
-            assert!(path_is_within_or_equal("/etc", &std::path::PathBuf::from("/etc/shadow")));
-            assert!(path_is_within_or_equal("/etc", &std::path::PathBuf::from("/etc")));
-            assert!(!path_is_within_or_equal("/etc", &std::path::PathBuf::from("/etcetera")));
+            assert!(path_is_within_or_equal(
+                "/etc",
+                &std::path::PathBuf::from("/etc/shadow")
+            ));
+            assert!(path_is_within_or_equal(
+                "/etc",
+                &std::path::PathBuf::from("/etc")
+            ));
+            assert!(!path_is_within_or_equal(
+                "/etc",
+                &std::path::PathBuf::from("/etcetera")
+            ));
         }
     }
 }

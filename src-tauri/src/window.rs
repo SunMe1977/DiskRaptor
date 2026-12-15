@@ -2,9 +2,9 @@
 use tauri::{AppHandle, Manager, Window};
 use tracing::debug;
 
-use crate::state::AppState;
 #[cfg(target_os = "windows")]
 use crate::menu;
+use crate::state::AppState;
 
 const MIN_WINDOW_W: u32 = 900;
 const MIN_WINDOW_H: u32 = 500;
@@ -16,30 +16,41 @@ pub fn save_window_bounds(window: &Window) {
         Some(s) => s,
         None => return,
     };
-    let Ok(size) = window.outer_size() else { return };
-    let Ok(pos) = window.outer_position() else { return };
+    let Ok(size) = window.outer_size() else {
+        return;
+    };
+    let Ok(pos) = window.outer_position() else {
+        return;
+    };
     let maximized = window.is_maximized().unwrap_or(false);
     let path = st.settings_path.lock().clone();
-    let mut merged = std::fs::read_to_string(&path)
-        .ok()
-        .and_then(|j| serde_json::from_str::<serde_json::Value>(&j).ok())
-        .unwrap_or_else(|| serde_json::json!({}));
-    if let Some(obj) = merged.as_object_mut() {
-        obj.insert(
-            "window_bounds".into(),
-            serde_json::json!({
-                "x": pos.x,
-                "y": pos.y,
-                "w": size.width,
-                "h": size.height,
-                "maximized": maximized,
-            }),
+    // Persist on a background thread so disk I/O never blocks the main thread
+    // (the close-to-tray hide must stay responsive).
+    let _ = crate::proc::spawn_guarded("save-window-bounds", move || {
+        let mut merged = std::fs::read_to_string(&path)
+            .ok()
+            .and_then(|j| serde_json::from_str::<serde_json::Value>(&j).ok())
+            .unwrap_or_else(|| serde_json::json!({}));
+        if let Some(obj) = merged.as_object_mut() {
+            obj.insert(
+                "window_bounds".into(),
+                serde_json::json!({
+                    "x": pos.x,
+                    "y": pos.y,
+                    "w": size.width,
+                    "h": size.height,
+                    "maximized": maximized,
+                }),
+            );
+        }
+        if let Some(parent) = path.parent() {
+            let _ = std::fs::create_dir_all(parent);
+        }
+        let _ = std::fs::write(
+            &path,
+            serde_json::to_string_pretty(&merged).unwrap_or_default(),
         );
-    }
-    if let Some(parent) = path.parent() {
-        let _ = std::fs::create_dir_all(parent);
-    }
-    let _ = std::fs::write(&path, serde_json::to_string_pretty(&merged).unwrap_or_default());
+    });
 }
 
 /// Restore a saved window size/position at startup (best-effort).
@@ -69,7 +80,9 @@ pub fn restore_window_bounds(app: &AppHandle) {
     if b.w < MIN_WINDOW_W || b.h < MIN_WINDOW_H {
         return;
     }
-    let Some(win) = app.get_webview_window("main") else { return };
+    let Some(win) = app.get_webview_window("main") else {
+        return;
+    };
 
     // Pick the monitor that contained the saved window. This keeps a window
     // on a second monitor instead of always dragging it to the primary one.
@@ -129,14 +142,7 @@ pub fn restore_window_bounds(app: &AppHandle) {
     let _ = win.set_size(tauri::PhysicalSize::new(w, h));
     debug!(
         "Window bounds restored: {}x{} at ({},{}), work area {}x{} at ({},{})",
-        w,
-        h,
-        x,
-        y,
-        work.size.width,
-        work.size.height,
-        work.position.x,
-        work.position.y
+        w, h, x, y, work.size.width, work.size.height, work.position.x, work.position.y
     );
 }
 
@@ -157,12 +163,8 @@ fn clamp_to_work_area(
     // very small or unusual monitor.
     let max_w = work_w.saturating_sub(frame_w).max(MIN_WINDOW_W);
     let max_h = work_h.saturating_sub(frame_h).max(MIN_WINDOW_H);
-    let w = saved_w
-        .saturating_sub(frame_w)
-        .clamp(MIN_WINDOW_W, max_w);
-    let h = saved_h
-        .saturating_sub(frame_h)
-        .clamp(MIN_WINDOW_H, max_h);
+    let w = saved_w.saturating_sub(frame_w).clamp(MIN_WINDOW_W, max_w);
+    let h = saved_h.saturating_sub(frame_h).clamp(MIN_WINDOW_H, max_h);
 
     let max_x = work_x + work_w.saturating_sub(w.saturating_add(frame_w)) as i32;
     let max_y = work_y + work_h.saturating_sub(h.saturating_add(frame_h)) as i32;

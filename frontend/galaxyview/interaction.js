@@ -24,15 +24,27 @@
       this.hoverHandler = null;
       this.contextMenuHandler = null;
       this.cameraDamping = 0.08;
+      // Every listener registered via _bindEvents/_setupKeyboard pushes a
+      // remover here; dispose() runs them all (previously anonymous
+      // handlers could never be removed and stacked on re-init).
+      this._disposers = [];
 
       this._bindEvents();
       this._setupKeyboard();
     }
 
+    // Register a listener and record its remover for dispose().
+    _listen(target, type, fn, opts) {
+      target.addEventListener(type, fn, opts);
+      this._disposers.push(() => target.removeEventListener(type, fn, opts));
+    }
+
     _bindEvents() {
       const c = this.canvas;
+      const on = (target, type, fn, opts) => this._listen(target, type, fn, opts);
 
-      c.addEventListener("contextmenu", (e) => {
+
+      on(c, "contextmenu", (e) => {
         e.preventDefault();
         if (this.contextMenuHandler) {
           const rect = c.getBoundingClientRect();
@@ -40,7 +52,7 @@
         }
       });
 
-      c.addEventListener("mousedown", (e) => {
+      on(c, "mousedown", (e) => {
         this.mouse.down = true;
         this.mouse.button = e.button;
         this.mouse.x = e.clientX;
@@ -49,7 +61,7 @@
         this.mouse.dy = 0;
       });
 
-      window.addEventListener("mouseup", (e) => {
+      on(window, "mouseup", (e) => {
         if (this.mouse.down) {
           // Click detection (short drag = click)
           const totalDrag = Math.abs(this.mouse.dx) + Math.abs(this.mouse.dy);
@@ -61,7 +73,7 @@
         this.mouse.button = -1;
       });
 
-      c.addEventListener("mousemove", (e) => {
+      on(c, "mousemove", (e) => {
         if (this.mouse.down) {
           this.mouse.dx = e.clientX - this.mouse.x;
           this.mouse.dy = e.clientY - this.mouse.y;
@@ -77,14 +89,14 @@
 
       // Double-click (generic hook — currently unused; folder drill-down is
       // handled by single click in the view).
-      c.addEventListener("dblclick", (e) => {
+      on(c, "dblclick", (e) => {
         if (this.dblClickHandler) {
           const rect = c.getBoundingClientRect();
           this.dblClickHandler(e.clientX - rect.left, e.clientY - rect.top, this.camera);
         }
       });
 
-      c.addEventListener("wheel", (e) => {
+      on(c, "wheel", (e) => {
         e.preventDefault();
         if (this.camera && CFG.interaction.scrollZoom) {
           const delta = e.deltaY > 0 ? 1 : -1;
@@ -107,7 +119,7 @@
 
       // Touch support
       let lastTouchDist = 0;
-      c.addEventListener("touchstart", (e) => {
+      on(c, "touchstart", (e) => {
         if (e.touches.length === 2) {
           lastTouchDist = Math.hypot(
             e.touches[0].clientX - e.touches[1].clientX,
@@ -116,7 +128,7 @@
         }
       }, { passive: true });
 
-      c.addEventListener("touchmove", (e) => {
+      on(c, "touchmove", (e) => {
         if (e.touches.length === 2) {
           e.preventDefault();
           const dist = Math.hypot(
@@ -142,16 +154,16 @@
     }
 
     _setupKeyboard() {
-      window.addEventListener("keydown", (e) => {
+      this._listen(window, "keydown", (e) => {
         this.keys[e.key.toLowerCase()] = true;
         if (e.key === " ") e.preventDefault(); // prevent page scroll
       });
-      window.addEventListener("keyup", (e) => {
+      this._listen(window, "keyup", (e) => {
         this.keys[e.key.toLowerCase()] = false;
       });
 
       // Prevent default for WASD
-      window.addEventListener("keydown", (e) => {
+      this._listen(window, "keydown", (e) => {
         if (["w", "a", "s", "d", "q", "e", "shift", " "].includes(e.key.toLowerCase())) {
           if (CFG.interaction.wasdFlight) e.preventDefault();
         }
@@ -341,6 +353,8 @@
     }
 
     dispose() {
+      for (const off of this._disposers) off();
+      this._disposers = [];
       this.clickHandler = null;
       this.dblClickHandler = null;
       this.hoverHandler = null;

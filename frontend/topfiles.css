@@ -1,0 +1,200 @@
+/* topfiles.css — extracted from style.css (contiguous slice, load order preserved in index.html). */
+/* ═══════════════════════════════════════════════════════════════
+   TOP 50 FILES
+   ═══════════════════════════════════════════════════════════════ */
+#topfiles-container {
+    flex: 0 0 auto;
+    /* Cap the unpinned panel height and scroll inside it: with 50 rows the
+       card otherwise grows to ~1800px and pushes the diagram off-screen. */
+    max-height: min(42vh, 360px);
+    overflow-y: auto;
+    min-height: 0;
+    margin: 0 calc(-1 * var(--space-lg)) calc(-1 * var(--space-md));
+}
+/* When the user pinned a Top-50 height via the splitter, the table scrolls
+   inside the card instead of growing the whole column. */
+#topfiles-card.tf-pinned #topfiles-container {
+    flex: 1;
+    max-height: none;
+    overflow-y: auto;
+}
+#topfiles-table {
+    width: 100%;
+    /* Fixed layout: the Path column gets the leftover width and ellipsizes
+       instead of forcing the table wider than the card (which clipped the
+       Action column at the right edge). */
+    table-layout: fixed;
+    border-collapse: collapse;
+    font-size: 12px;
+}
+#topfiles-table thead th:nth-child(1) {
+    width: 32px;
+}
+#topfiles-table thead th:nth-child(3) {
+    width: 84px;
+}
+#topfiles-table thead th:nth-child(4) {
+    width: 40px;
+}
+
+#topfiles-table thead th {
+    position: sticky;
+    top: 0;
+    padding: 10px 12px;
+    background: var(--bg-tertiary);
+    color: var(--text-secondary);
+    text-align: left;
+    font-weight: 700;
+    border-bottom: 2px solid var(--border);
+    text-transform: uppercase;
+    font-size: 10px;
+    letter-spacing: 0.8px;
+    cursor: pointer;
+    user-select: none;
+    white-space: nowrap;
+}
+#topfiles-table thead th:hover {
+    color: var(--text-primary);
+    background: var(--bg-hover);
+}
+#topfiles-table thead th .sort-arrow {
+    display: inline-block;
+    margin-left: 4px;
+    font-size: 8px;
+    opacity: 0.3;
+    transition: opacity var(--transition-fast);
+}
+#topfiles-table thead th:hover .sort-arrow {
+    opacity: 0.8;
+}
+
+#topfiles-table tbody tr {
+    transition: background var(--transition-fast);
+}
+#topfiles-table tbody tr:hover {
+    background: var(--bg-hover);
+}
+#topfiles-table tbody td {
+    padding: 5px 10px;
+    border-bottom: 1px solid var(--border-light);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    vertical-align: middle;
+}
+#topfiles-table tbody td:first-child {
+    width: 32px;
+    color: var(--text-muted);
+    text-align: right;
+    font-size: 11px;
+    font-weight: 600;
+}
+#topfiles-table tbody td:nth-child(2) {
+    font-size: 12px;
+}
+/* Name span must be block-level-ish for ellipsis to engage inside the
+   fixed-layout cell (inline spans ignore overflow). Leaves room for the
+   file-type badge that follows it. */
+#topfiles-table tbody td:nth-child(2) > span {
+    display: inline-block;
+    max-width: calc(100% - 56px);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    vertical-align: middle;
+}
+#topfiles-table tbody td:nth-child(3) {
+    width: 90px;
+    font-family: var(--font-mono);
+    color: var(--accent-orange);
+    text-align: right;
+    font-weight: 700;
+}
+
+/* Optional size bar in top-50 */
+
+/* File type badges */
+.file-type-badge {
+    display: inline-block;
+    padding: 1px 7px;
+    border-radius: 4px;
+    font-size: 9px;
+    font-weight: 700;
+    letter-spacing: 0.3px;
+    text-transform: uppercase;
+    line-height: 1.5;
+    flex-shrink: 0;
+    margin-left: 4px;
+    background: var(--bg-tertiary);
+    color: var(--text-secondary);
+    border: 1px solid var(--border);
+}
+.file-type-badge.iso {
+    background: #bc8cff22;
+    color: #bc8cff;
+    border-color: #bc8cff44;
+}
+.file-type-badge.vhd,
+.file-type-badge.vhdx {
+    background: #58a6ff22;
+    color: #58a6ff;
+    border-color: #58a6ff44;
+}
+.file-type-badge.zip,
+.file-type-badge.rar,
+.file-type-badge['7z'] {
+    background: #d2992222;
+    color: #d29922;
+    border-color: #d2992244;
+}
+.file-type-badge.exe,
+.file-type-badge.dll {
+    background: #f8514922;
+    color: #f85149;
+    border-color: #f8514944;
+}
+.file-type-badge.pdf {
+    background: #f8514922;
+    color: #f85149;
+    border-color: #f8514944;
+}
+.file-type-badge.png,
+.file-type-badge.jpg,
+.file-type-badge.jpeg {
+    background: #3fb95022;
+    color: #3fb950;
+    border-color: #3fb95044;
+}
+.file-type-badge.mp4,
+.file-type-badge.avi,
+.file-type-badge.mkv {
+    background: #58a6ff22;
+    color: #58a6ff;
+    border-color: #58a6ff44;
+}
+.file-type-badge.mp3,
+.file-type-badge.wav,
+.file-type-badge.flac {
+    background: #bc8cff22;
+    color: #bc8cff;
+    border-color: #bc8cff44;
+}
+.file-type-badge.txt,
+.file-type-badge.log,
+.file-type-badge.csv,
+.file-type-badge.json {
+    background: #8b949e22;
+    color: #8b949e;
+    border-color: #8b949e44;
+}
+.file-type-badge.msi {
+    background: #d2992222;
+    color: #d29922;
+    border-color: #d2992244;
+}
+.file-type-badge.crdownload {
+    background: #39d2c022;
+    color: #39d2c0;
+    border-color: #39d2c044;
+}
+

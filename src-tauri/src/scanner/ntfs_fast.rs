@@ -14,11 +14,11 @@
 
 #![cfg(target_os = "windows")]
 
-use crate::scanner::tree::*;
 use crate::scanner::activity::{record_error, ScanActivity};
+use crate::scanner::tree::*;
 use crate::scanner::walker::{
-    FileTypeAccum, ScanConfig, ScanProgressCallback, ScanResult, ScanTermination, TopFilesAccum,
-    file_ext_lower, finish_scan, path_is_skipped,
+    file_ext_lower, finish_scan, path_is_skipped, FileTypeAccum, ScanConfig, ScanProgressCallback,
+    ScanResult, ScanTermination, TopFilesAccum,
 };
 use anyhow::Result;
 use parking_lot::Condvar;
@@ -27,9 +27,9 @@ use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::Arc;
 use std::time::Instant;
 use windows::core::PCWSTR;
-use windows::Win32::Foundation::{GetLastError, HANDLE, ERROR_NO_MORE_FILES};
+use windows::Win32::Foundation::{GetLastError, ERROR_NO_MORE_FILES, HANDLE};
 use windows::Win32::Storage::FileSystem::{
-    FindClose, FindFirstFileW, FindNextFileW, FindFileHandle, WIN32_FIND_DATAW,
+    FindClose, FindFirstFileW, FindNextFileW, WIN32_FIND_DATAW,
 };
 
 /// Attribute bits (numeric, matching FILE_FLAGS_AND_ATTRIBUTES.0).
@@ -65,7 +65,13 @@ fn entry_from_data(d: &WIN32_FIND_DATAW) -> WinEntry {
     let name = decode_name(&d.cFileName);
     let size = ((d.nFileSizeHigh as u64) << 32) | d.nFileSizeLow as u64;
     let mtime = filetime_to_unix_secs(&d.ftLastWriteTime);
-    WinEntry { name, is_dir, is_reparse, size, mtime }
+    WinEntry {
+        name,
+        is_dir,
+        is_reparse,
+        size,
+        mtime,
+    }
 }
 
 fn decode_name(raw: &[u16; 260]) -> String {
@@ -85,7 +91,11 @@ fn enumerate(
     let operation = activity.operation(dir, "FindFirstFileW (enumerating directory)");
     let mut first = true;
     while !stopped() {
-        let name = if first { "FindFirstFileW" } else { "FindNextFileW" };
+        let name = if first {
+            "FindFirstFileW"
+        } else {
+            "FindNextFileW"
+        };
         let result = next(first);
         activity.progress();
         if first {
@@ -96,8 +106,12 @@ fn enumerate(
         }
         match result {
             Ok(Some(e)) => {
-                if stopped() { break; }
-                if e.name != "." && e.name != ".." { f(e); }
+                if stopped() {
+                    break;
+                }
+                if e.name != "." && e.name != ".." {
+                    f(e);
+                }
             }
             Ok(None) => break,
             Err(error) => return Err(format!("{}: directory {:?}: {}", name, dir, error)),
@@ -113,48 +127,70 @@ fn read_dir(
     stopped: impl FnMut() -> bool,
     f: impl FnMut(WinEntry),
 ) -> std::result::Result<(), String> {
-    let wide: Vec<u16> = format!("{}\\*", dir).encode_utf16().chain(std::iter::once(0)).collect();
+    let wide: Vec<u16> = format!("{}\\*", dir)
+        .encode_utf16()
+        .chain(std::iter::once(0))
+        .collect();
     let mut find_data = WIN32_FIND_DATAW::default();
     let mut guard: Option<FindHandleGuard> = None;
-    let result = enumerate(dir, activity, stopped, |first| {
-        if first {
-            let handle = match unsafe { FindFirstFileW(PCWSTR(wide.as_ptr()), &mut find_data) } {
-                Ok(handle) => handle,
-                Err(error) => {
-                    let code = error.code().0 & 0xffff;
-                    // With a wildcard, FILE_NOT_FOUND means an empty directory.
-                    // PATH_NOT_FOUND (3) still reports a missing directory.
-                    if code == 2 { return Ok(None); }
-                    return Err(std::io::Error::from_raw_os_error(code));
+    let result = enumerate(
+        dir,
+        activity,
+        stopped,
+        |first| {
+            if first {
+                // SAFETY: `wide` is NUL-terminated UTF-16 alive for the call; `&mut find_data` is a valid out-struct.
+                let handle = match unsafe { FindFirstFileW(PCWSTR(wide.as_ptr()), &mut find_data) }
+                {
+                    Ok(handle) => handle,
+                    Err(error) => {
+                        let code = error.code().0 & 0xffff;
+                        // With a wildcard, FILE_NOT_FOUND means an empty directory.
+                        // PATH_NOT_FOUND (3) still reports a missing directory.
+                        if code == 2 {
+                            return Ok(None);
+                        }
+                        return Err(std::io::Error::from_raw_os_error(code));
+                    }
+                };
+                guard = Some(FindHandleGuard(handle));
+            } else {
+                let Some(g) = guard.as_ref() else {
+                    return Err(std::io::Error::other(
+                        "directory enumeration handle missing",
+                    ));
+                };
+                let h = HANDLE(g.0 .0);
+                // SAFETY: `h` is the live FindFirstFileW handle held by the guard for this enumeration.
+                if unsafe { FindNextFileW(h, &mut find_data) }.is_err() {
+                    // GetLastError must be captured immediately, before any other calls.
+                    // SAFETY: thread-local last-error read with no pointers involved; called immediately after the failing API.
+                    let code = unsafe { GetLastError() };
+                    if code == ERROR_NO_MORE_FILES {
+                        return Ok(None);
+                    }
+                    return Err(std::io::Error::from_raw_os_error(code.0 as i32));
                 }
-            };
-            guard = Some(FindHandleGuard(handle));
-        } else {
-            let Some(g) = guard.as_ref() else {
-                return Err(std::io::Error::other("directory enumeration handle missing"));
-            };
-            let h = HANDLE(g.0.0);
-            if !unsafe { FindNextFileW(h, &mut find_data) }.as_bool() {
-                // GetLastError must be captured immediately, before any other calls.
-                let code = unsafe { GetLastError() };
-                if code == ERROR_NO_MORE_FILES { return Ok(None); }
-                return Err(std::io::Error::from_raw_os_error(code.0 as i32));
             }
-        }
-        Ok(Some(entry_from_data(&find_data)))
-    }, f);
-    if let Err(ref error) = result { record_error(errors, error.clone()); }
+            Ok(Some(entry_from_data(&find_data)))
+        },
+        f,
+    );
+    if let Err(ref error) = result {
+        record_error(errors, error.clone());
+    }
     let _operation = activity.operation(dir, "FindClose (directory enumeration handle)");
     drop(guard);
     activity.progress();
     result
 }
 
-struct FindHandleGuard(FindFileHandle);
+struct FindHandleGuard(HANDLE);
 impl Drop for FindHandleGuard {
     fn drop(&mut self) {
         // FindClose takes Into<FindFileHandle>; pass the handle itself.
-        unsafe { FindClose(self.0) };
+        // SAFETY: the guard owns the only FindFirstFileW handle and closes it exactly once in Drop.
+        let _ = unsafe { FindClose(self.0) };
     }
 }
 
@@ -169,8 +205,8 @@ pub fn scan(
     progress: Arc<ScanProgressCallback>,
     root_path: &str,
 ) -> Result<ScanResult> {
-    use std::collections::VecDeque;
     use parking_lot::Mutex;
+    use std::collections::VecDeque;
 
     let start = Instant::now();
     let skip_dirs = Arc::new(config.skip_dirs.clone());
@@ -188,7 +224,9 @@ pub fn scan(
     // ScanProgressCallback is Box<dyn Fn + Send + Sync>; shared via Arc.
     let progress_arc = progress.clone();
 
-    let arena = Arc::new(Mutex::new(TreeNodeArena::with_estimated_capacity(root_path)));
+    let arena = Arc::new(Mutex::new(TreeNodeArena::with_estimated_capacity(
+        root_path,
+    )));
     let root_idx = alloc_root(&mut arena.lock(), root_path);
     let ptix: Arc<Mutex<HashMap<String, u32>>> = Arc::new(Mutex::new(HashMap::new()));
     ptix.lock().insert(root_path.to_string(), root_idx);
@@ -214,7 +252,10 @@ pub fn scan(
     let inflight = Arc::new(AtomicUsize::new(0));
     queue.lock().push_back((root_path.to_string(), root_idx));
 
-    let workers = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(4).clamp(1, 8);
+    let workers = std::thread::available_parallelism()
+        .map(|n| n.get())
+        .unwrap_or(4)
+        .clamp(1, 8);
     let progress_start = Instant::now();
     let mut handles = Vec::new();
     for _ in 0..workers {
@@ -269,7 +310,10 @@ pub fn scan(
                 // Decrement + wake waiters on every exit from this iteration
                 // (including `continue` and early `return`), so a drained queue
                 // can only be observed once this worker has published children.
-                let _inflight = InflightGuard { inflight: inflight.clone(), cv: cv.clone() };
+                let _inflight = InflightGuard {
+                    inflight: inflight.clone(),
+                    cv: cv.clone(),
+                };
 
                 if cancel.as_ref().is_some_and(|cf| cf.load(Ordering::Relaxed)) {
                     *termination.lock() = ScanTermination::Cancelled;
@@ -297,28 +341,39 @@ pub fn scan(
                 let mut new_dirs: Vec<(String, u32)> = Vec::new();
                 let mut local_entries: Vec<(String, bool, u64, u64)> = Vec::new(); // name, is_dir, size, mtime
 
-                let _ = read_dir(&dir_path, &activity, &errors, || {
-                    stop_flag.load(Ordering::Relaxed)
-                        || cancel.as_ref().is_some_and(|cf| cf.load(Ordering::Relaxed))
-                }, |e| {
-                    live_count += 1;
-                    if live_count.is_multiple_of(100) {
-                        push_live(&live_entries, &e.name, live_cap);
-                    }
-                    let treat_as_dir = e.is_dir && (!e.is_reparse || follow_symlinks);
-                    if treat_as_dir {
-                        dirs_found.fetch_add(1, Ordering::Relaxed);
-                        local_entries.push((e.name.clone(), true, 0, e.mtime));
-                    } else {
-                        bytes_found.fetch_add(e.size, Ordering::Relaxed);
-                        files_found.fetch_add(1, Ordering::Relaxed);
-                        local_entries.push((e.name.clone(), false, e.size, e.mtime));
-                    }
-                    if last_progress.elapsed().as_millis() >= 100 {
-                        progress(files_found.load(Ordering::Relaxed), dirs_found.load(Ordering::Relaxed), bytes_found.load(Ordering::Relaxed), &dir_path);
-                        last_progress = Instant::now();
-                    }
-                });
+                let _ = read_dir(
+                    &dir_path,
+                    &activity,
+                    &errors,
+                    || {
+                        stop_flag.load(Ordering::Relaxed)
+                            || cancel.as_ref().is_some_and(|cf| cf.load(Ordering::Relaxed))
+                    },
+                    |e| {
+                        live_count += 1;
+                        if live_count.is_multiple_of(100) {
+                            push_live(&live_entries, &e.name, live_cap);
+                        }
+                        let treat_as_dir = e.is_dir && (!e.is_reparse || follow_symlinks);
+                        if treat_as_dir {
+                            dirs_found.fetch_add(1, Ordering::Relaxed);
+                            local_entries.push((e.name.clone(), true, 0, e.mtime));
+                        } else {
+                            bytes_found.fetch_add(e.size, Ordering::Relaxed);
+                            files_found.fetch_add(1, Ordering::Relaxed);
+                            local_entries.push((e.name.clone(), false, e.size, e.mtime));
+                        }
+                        if last_progress.elapsed().as_millis() >= 100 {
+                            progress(
+                                files_found.load(Ordering::Relaxed),
+                                dirs_found.load(Ordering::Relaxed),
+                                bytes_found.load(Ordering::Relaxed),
+                                &dir_path,
+                            );
+                            last_progress = Instant::now();
+                        }
+                    },
+                );
 
                 // Insert all entries of this directory with a single arena lock.
                 let _operation = activity.operation(&dir_path, "Building directory tree");
@@ -405,8 +460,17 @@ pub fn scan(
         .into_inner();
     let term = *termination.lock();
     // finish_scan takes &ScanProgressCallback; wrap the Arc closure.
-    let finish_progress: ScanProgressCallback = Box::new(move |f, d, b, p| progress_arc(f, d, b, p));
-    finish_scan(start, arena, top_files, file_types, &finish_progress, term, &config.activity)
+    let finish_progress: ScanProgressCallback =
+        Box::new(move |f, d, b, p| progress_arc(f, d, b, p));
+    finish_scan(
+        start,
+        arena,
+        top_files,
+        file_types,
+        &finish_progress,
+        term,
+        &config.activity,
+    )
 }
 
 /// Releases a worker's claim on a popped directory. Dropped on every exit from
@@ -516,7 +580,13 @@ mod tests {
     use std::time::Duration;
 
     fn entry() -> WinEntry {
-        WinEntry { name: "file.txt".into(), is_dir: false, is_reparse: false, size: 42, mtime: 0 }
+        WinEntry {
+            name: "file.txt".into(),
+            is_dir: false,
+            is_reparse: false,
+            size: 42,
+            mtime: 0,
+        }
     }
 
     #[test]
@@ -530,7 +600,9 @@ mod tests {
         let worker_cancel = cancel.clone();
         let worker_count = count.clone();
         let worker = std::thread::spawn(move || {
-            enumerate("slow-directory", &worker_activity,
+            enumerate(
+                "slow-directory",
+                &worker_activity,
                 || worker_cancel.load(Ordering::Acquire),
                 |first| {
                     if !first {
@@ -539,49 +611,98 @@ mod tests {
                     }
                     Ok(Some(entry()))
                 },
-                |_| { worker_count.fetch_add(1, Ordering::Relaxed); },
-            ).unwrap();
+                |_| {
+                    worker_count.fetch_add(1, Ordering::Relaxed);
+                },
+            )
+            .unwrap();
         });
         blocked_rx.recv_timeout(Duration::from_secs(5)).unwrap();
-        assert_eq!(count.load(Ordering::Relaxed), 1, "entry must be visible before directory finishes");
-        let message = activity.timeout_at(2, "root", Instant::now() + Duration::from_secs(2)).unwrap();
+        assert_eq!(
+            count.load(Ordering::Relaxed),
+            1,
+            "entry must be visible before directory finishes"
+        );
+        let message = activity
+            .timeout_at(2, "root", Instant::now() + Duration::from_secs(2))
+            .unwrap();
         assert!(message.contains("FindNextFileW") && message.contains("slow-directory"));
-        assert!(!message.contains("file.txt"), "enumeration cannot identify a blocked file");
+        assert!(
+            !message.contains("file.txt"),
+            "enumeration cannot identify a blocked file"
+        );
         cancel.store(true, Ordering::Release);
         release_tx.send(()).unwrap();
         worker.join().unwrap();
-        assert_eq!(count.load(Ordering::Relaxed), 1, "no callback after cancellation");
+        assert_eq!(
+            count.load(Ordering::Relaxed),
+            1,
+            "no callback after cancellation"
+        );
     }
 
     #[test]
     fn enumeration_preserves_first_and_next_os_errors_and_partial_entries() {
         let activity = Arc::new(ScanActivity::default());
         for code in [5, 3, 21, 23, 1117] {
-            let error = enumerate("unreadable", &activity, || false,
-                |_| Err(std::io::Error::from_raw_os_error(code)), |_| panic!("no entries"),
-            ).unwrap_err();
+            let error = enumerate(
+                "unreadable",
+                &activity,
+                || false,
+                |_| Err(std::io::Error::from_raw_os_error(code)),
+                |_| panic!("no entries"),
+            )
+            .unwrap_err();
             assert!(error.contains("FindFirstFileW") && error.contains("unreadable"));
             assert!(error.contains(&format!("os error {code}")));
         }
         let mut count = 0;
-        let error = enumerate("partially-readable", &activity, || false,
-            |first| if first { Ok(Some(entry())) } else { Err(std::io::Error::from_raw_os_error(23)) },
+        let error = enumerate(
+            "partially-readable",
+            &activity,
+            || false,
+            |first| {
+                if first {
+                    Ok(Some(entry()))
+                } else {
+                    Err(std::io::Error::from_raw_os_error(23))
+                }
+            },
             |_| count += 1,
-        ).unwrap_err();
+        )
+        .unwrap_err();
         assert_eq!(count, 1);
         assert!(error.contains("FindNextFileW") && error.contains("os error 23"));
         let mut count = 0;
         enumerate("empty", &activity, || false, |_| Ok(None), |_| count += 1).unwrap();
         assert_eq!(count, 0);
-        enumerate("cancelled", &activity, || true, |_| panic!("no native call after cancellation"), |_| {}).unwrap();
+        enumerate(
+            "cancelled",
+            &activity,
+            || true,
+            |_| panic!("no native call after cancellation"),
+            |_| {},
+        )
+        .unwrap();
     }
 
     #[test]
     fn native_missing_directory_reports_real_error_not_access_denied() {
         let config = ScanConfig::default();
-        let missing = std::env::temp_dir().join(format!("diskraptor_missing_{}_46", std::process::id()));
-        let error = read_dir(&missing.to_string_lossy(), &config.activity, &config.errors, || false, |_| {}).unwrap_err();
-        assert!(error.contains("FindFirstFileW") && error.contains("os error 3"), "{error}");
+        let missing =
+            std::env::temp_dir().join(format!("diskraptor_missing_{}_46", std::process::id()));
+        let error = read_dir(
+            &missing.to_string_lossy(),
+            &config.activity,
+            &config.errors,
+            || false,
+            |_| {},
+        )
+        .unwrap_err();
+        assert!(
+            error.contains("FindFirstFileW") && error.contains("os error 3"),
+            "{error}"
+        );
         assert_eq!(*config.errors.lock(), vec![error]);
     }
 }

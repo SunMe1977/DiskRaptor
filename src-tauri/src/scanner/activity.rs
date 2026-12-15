@@ -46,7 +46,10 @@ impl ScanActivity {
         if active.len() < ACTIVE_CAP || active.contains_key(&id) {
             active.insert(id, (path.to_owned(), operation, Instant::now()));
         }
-        ActiveOperation { activity: self.clone(), id }
+        ActiveOperation {
+            activity: self.clone(),
+            id,
+        }
     }
 
     pub fn timeout_message(&self, timeout_secs: u64, root: &str) -> Option<String> {
@@ -64,9 +67,17 @@ impl ScanActivity {
             return None;
         }
         let active = self.active.lock();
-        let mut active: Vec<_> = active.values().map(|(path, op, since)| {
-            format!("{} at {:?} ({}s in operation)", op, path, now.saturating_duration_since(*since).as_secs())
-        }).collect();
+        let mut active: Vec<_> = active
+            .values()
+            .map(|(path, op, since)| {
+                format!(
+                    "{} at {:?} ({}s in operation)",
+                    op,
+                    path,
+                    now.saturating_duration_since(*since).as_secs()
+                )
+            })
+            .collect();
         active.sort();
         let detail = if active.is_empty() {
             format!("No active native operation recorded; scan root {:?}", root)
@@ -119,15 +130,25 @@ mod tests {
         let activity = Arc::new(ScanActivity::default());
         let start = activity.base;
         let op = activity.operation("slow-directory", "FindFirstFileW (enumerating directory)");
-        assert!(activity.timeout_at(0, "root", start + Duration::from_secs(10000)).is_none());
-        assert!(activity.timeout_at(2, "root", start + Duration::from_secs(1)).is_none());
-        let message = activity.timeout_at(2, "root", start + Duration::from_secs(2)).unwrap();
+        assert!(activity
+            .timeout_at(0, "root", start + Duration::from_secs(10000))
+            .is_none());
+        assert!(activity
+            .timeout_at(2, "root", start + Duration::from_secs(1))
+            .is_none());
+        let message = activity
+            .timeout_at(2, "root", start + Duration::from_secs(2))
+            .unwrap();
         assert!(message.contains("slow-directory") && message.contains("FindFirstFileW"));
         op.set("FindNextFileW (enumerating directory)");
-        assert!(activity.timeout_at(2, "root", start + Duration::from_secs(2)).is_some());
+        assert!(activity
+            .timeout_at(2, "root", start + Duration::from_secs(2))
+            .is_some());
         // Simulate a long directory yielding an entry every second, without sleeping.
         for second in 1..100 {
-            activity.last_progress_ms.store(second * 1000, Ordering::Relaxed);
+            activity
+                .last_progress_ms
+                .store(second * 1000, Ordering::Relaxed);
             let now = start + Duration::from_secs(second + 1);
             assert!(activity.timeout_at(2, "root", now).is_none());
         }
@@ -138,7 +159,9 @@ mod tests {
     #[test]
     fn errors_are_bounded_and_retain_most_recent() {
         let errors = Mutex::new(Vec::new());
-        for n in 0..110 { record_error(&errors, format!("OS error {n}")); }
+        for n in 0..110 {
+            record_error(&errors, format!("OS error {n}"));
+        }
         let errors = errors.lock();
         assert_eq!(errors.len(), 100);
         assert_eq!(errors[0], "OS error 10");
@@ -159,7 +182,9 @@ mod tests {
         // Simulate 5 seconds of inactivity.
         activity.progress();
         // Should not time out with a 10s threshold right after progress.
-        assert!(activity.timeout_at(10, "root", start + Duration::from_secs(5)).is_none());
+        assert!(activity
+            .timeout_at(10, "root", start + Duration::from_secs(5))
+            .is_none());
     }
 
     #[test]
@@ -172,7 +197,10 @@ mod tests {
         assert_eq!(errors.len(), ERROR_CAP);
         // The oldest 50 errors should have been evicted.
         assert_eq!(errors[0], "error 50".to_string());
-        assert_eq!(errors[ERROR_CAP - 1], format!("error {}", ERROR_CAP + 50 - 1));
+        assert_eq!(
+            errors[ERROR_CAP - 1],
+            format!("error {}", ERROR_CAP + 50 - 1)
+        );
     }
 
     #[test]

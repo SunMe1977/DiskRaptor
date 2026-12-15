@@ -1,10 +1,10 @@
 //! Shared application state types.
+use crate::scanner;
+use parking_lot::Mutex;
+use serde::Serialize;
 use std::sync::atomic::{AtomicBool, AtomicU64};
 use std::sync::Arc;
-use parking_lot::Mutex;
 use std::time::Instant;
-use serde::Serialize;
-use crate::scanner;
 
 /// Keeps the system-tray icon alive for the app's lifetime.
 #[allow(dead_code)]
@@ -115,13 +115,25 @@ pub struct JsonResult {
 
 impl JsonResult {
     pub fn ok(data: serde_json::Value) -> Self {
-        Self { success: true, data: Some(data), error: None }
+        Self {
+            success: true,
+            data: Some(data),
+            error: None,
+        }
     }
     pub fn ok_empty() -> Self {
-        Self { success: true, data: None, error: None }
+        Self {
+            success: true,
+            data: None,
+            error: None,
+        }
     }
     pub fn err(msg: impl Into<String>) -> Self {
-        Self { success: false, data: None, error: Some(msg.into()) }
+        Self {
+            success: false,
+            data: None,
+            error: Some(msg.into()),
+        }
     }
     /// Extract the inner data payload, or an empty object on error/empty.
     pub fn into_data(self) -> serde_json::Value {

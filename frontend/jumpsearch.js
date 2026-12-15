@@ -15,14 +15,6 @@
   let timer = null;
   let seq = 0;
 
-  const esc = function (s) {
-    return String(s)
-      .replace(/&/g, "&amp;")
-      .replace(/</g, "&lt;")
-      .replace(/>/g, "&gt;")
-      .replace(/"/g, "&quot;");
-  };
-
   const unwrap = function (res) {
     if (Array.isArray(res)) return res;
     if (res && typeof res === "object" && "data" in res) return res.data;
@@ -101,36 +93,54 @@
   }
 
   function render() {
+    // Built with DOM APIs (window.DR): names/paths become text nodes, so
+    // they can never inject markup, and listeners attach during creation
+    // instead of a second querySelectorAll pass after an innerHTML write.
+    const DR = window.DR;
+    listEl.replaceChildren();
     if (!results.length) {
-      listEl.innerHTML = '<div style="padding:18px;text-align:center;color:var(--text-muted);font-size:12px;">No matches.</div>';
+      listEl.appendChild(
+        DR.el("div", { style: "padding:18px;text-align:center;color:var(--text-muted);font-size:12px;" }, ["No matches."]),
+      );
       return;
     }
-    let html = "";
-    for (let i = 0; i < results.length; i++) {
-      const r = results[i];
+    const frag = document.createDocumentFragment();
+    let activeRow = null;
+    results.forEach(function (r, i) {
       const sel = i === active ? "background:var(--bg-tertiary);" : "";
-      html +=
-        '<div class="jump-row" data-i="' + i + '" style="display:flex;align-items:center;gap:8px;padding:5px 10px;border-radius:6px;cursor:pointer;' + sel + '">' +
-        "<span>" + (r.is_dir ? "📁" : "📄") + "</span>" +
-        '<span style="flex:1;min-width:0;">' +
-        '<span style="color:var(--text-primary);font-weight:500;">' + esc(r.name) + "</span>" +
-        '<span style="display:block;color:var(--text-muted);font-size:11px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">' + esc(r.path || "") + "</span>" +
-        "</span>" +
-        '<span style="color:var(--text-muted);font-size:11px;white-space:nowrap;">' + esc(r.size_human || window.fmtSize(r.size || 0)) + "</span></div>";
-    }
-    listEl.innerHTML = html;
-    listEl.querySelectorAll(".jump-row").forEach(function (row) {
-      row.addEventListener("click", function () {
-        const i = parseInt(row.getAttribute("data-i"), 10);
-        if (!isNaN(i)) jump(i);
-      });
+      const row = DR.el(
+        "div",
+        {
+          class: "jump-row",
+          "data-i": String(i),
+          style: "display:flex;align-items:center;gap:8px;padding:5px 10px;border-radius:6px;cursor:pointer;" + sel,
+        },
+        [
+          DR.el("span", {}, [r.is_dir ? "📁" : "📄"]),
+          DR.el("span", { style: "flex:1;min-width:0;" }, [
+            DR.el("span", { style: "color:var(--text-primary);font-weight:500;" }, [String(r.name || "")]),
+            DR.el(
+              "span",
+              { style: "display:block;color:var(--text-muted);font-size:11px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" },
+              [String(r.path || "")],
+            ),
+          ]),
+          DR.el(
+            "span",
+            { style: "color:var(--text-muted);font-size:11px;white-space:nowrap;" },
+            [String(r.size_human || window.fmtSize(r.size || 0))],
+          ),
+        ],
+      );
+      row.addEventListener("click", function () { jump(i); });
       row.addEventListener("mousemove", function () {
-        const i = parseInt(row.getAttribute("data-i"), 10);
-        if (!isNaN(i) && i !== active) { active = i; render(); }
+        if (i !== active) { active = i; render(); }
       });
+      if (i === active) activeRow = row;
+      frag.appendChild(row);
     });
-    const selRow = listEl.querySelector('.jump-row[data-i="' + active + '"]');
-    if (selRow) selRow.scrollIntoView({ block: "nearest" });
+    listEl.appendChild(frag);
+    if (activeRow) activeRow.scrollIntoView({ block: "nearest" });
   }
 
   function jump(i) {

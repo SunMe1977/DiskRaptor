@@ -182,7 +182,7 @@ class VirtualScroll {
       this.rows.delete(index);
       this.container.removeChild(el);
       // Clear content for reuse
-      el.innerHTML = '';
+      el.replaceChildren();
       this.rowCache.push(el);
     }
   }

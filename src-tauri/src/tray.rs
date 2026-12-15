@@ -1,9 +1,9 @@
 //! System tray management.
-use tauri::{Manager, AppHandle};
 use tauri::tray::TrayIconBuilder;
+use tauri::{AppHandle, Manager};
 use tracing::info;
 
-use crate::{state::AppState, menu};
+use crate::{menu, state::AppState};
 
 pub struct Tray {
     _tray: tauri::tray::TrayIcon,
@@ -24,10 +24,7 @@ pub fn build_tray(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
     if let Some(icon) = app.default_window_icon() {
         tray_builder = tray_builder.icon(icon.clone());
     }
-    tray_builder = tray_builder.tooltip(format!(
-        "DiskRaptor {}",
-        env!("CARGO_PKG_VERSION")
-    ));
+    tray_builder = tray_builder.tooltip(format!("DiskRaptor {}", env!("CARGO_PKG_VERSION")));
     let tray = tray_builder
         .menu(&menu)
         .show_menu_on_left_click(true)
@@ -66,7 +63,9 @@ fn open_in_explorer(path: &str) {
     }
     #[cfg(target_os = "macos")]
     {
-        let _ = std::process::Command::new("open").args(["-R", path]).spawn();
+        let _ = std::process::Command::new("open")
+            .args(["-R", path])
+            .spawn();
     }
     #[cfg(target_os = "linux")]
     {

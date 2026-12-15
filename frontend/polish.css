@@ -1,0 +1,369 @@
+/* polish.css — extracted from style.css (contiguous slice, load order preserved in index.html). */
+/* ═══════════════════════════════════════════════════════════════
+   PREMIUM ENHANCEMENTS — subtle depth & polish
+   ═══════════════════════════════════════════════════════════════ */
+
+/* ── Skeleton shimmer loading ────────────────────────── */
+@keyframes skeleton-shimmer {
+  0% { background-position: -400px 0; }
+  100% { background-position: 400px 0; }
+}
+
+/* ── Scan pulse icon ────────────────────────────────── */
+@keyframes scan-pulse {
+  0%, 100% { transform: scale(1); opacity: 0.8; }
+  50% { transform: scale(1.08); opacity: 1; }
+}
+
+/* ── Success checkmark animation ────────────────────── */
+@keyframes checkmark-draw {
+  to { stroke-dashoffset: 0; }
+}
+
+/* ── Refresh icon rotation ──────────────────────────── */
+@keyframes icon-spin {
+  to { transform: rotate(360deg); }
+}
+
+/* ── Folder open transition ─────────────────────────── */
+
+
+
+/* ── About card glass effect ────────────────────────── */
+.about-card {
+  background: rgba(22, 27, 34, 0.92);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  border: 1px solid rgba(255,255,255,0.06);
+  box-shadow: var(--shadow-xl);
+}
+
+/* ── Tree row border highlight on hover ─────────────── */
+.tree-row {
+  border-left: 1px solid transparent;
+  transition: border-color 0.2s ease, background 0.15s ease;
+}
+.tree-row:hover {
+  border-left-color: rgba(255,255,255,0.06);
+}
+.tree-row.selected {
+  border-left-color: rgba(80,140,255,0.35);
+}
+
+/* ── Primary button icon bounce ─────────────────────── */
+
+/* ── Timeline / progress ring placeholder ───────────── */
+@keyframes ring-spin {
+  to { transform: rotate(360deg); }
+}
+
+/* ═══════════════════════════════════════════════════════════════
+   ANIMATIONS — subtle motion & hover effects
+   ═══════════════════════════════════════════════════════════════ */
+
+@keyframes float {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-3px); }
+}
+
+@keyframes pulse-glow {
+  0%, 100% { box-shadow: 0 0 4px rgba(56,139,253,0.2); }
+  50% { box-shadow: 0 0 12px rgba(56,139,253,0.4); }
+}
+
+@keyframes shimmer {
+  0% { background-position: -200% 0; }
+  100% { background-position: 200% 0; }
+}
+
+/* Subtle float on stat cards */
+.card {
+  transition: transform 0.25s cubic-bezier(0.34, 1.56, 0.64, 1), box-shadow 0.25s ease;
+  will-change: transform;
+}
+.card:hover {
+  transform: translateY(-2px) scale(1.01);
+  box-shadow: 0 6px 20px rgba(0,0,0,0.3), 0 0 30px rgba(56,139,253,0.08);
+}
+
+/* Pulse glow on active elements */
+.tree-row:hover {
+  transform: translateX(2px);
+  transition: transform 0.15s ease, background 0.15s ease;
+}
+
+.tree-row.selected {
+  animation: pulse-glow 2s ease-in-out infinite;
+}
+
+/* Zoom on hover for buttons */
+button:not(:disabled):hover {
+  transform: scale(1.04);
+  transition: transform 0.15s cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+button:not(:disabled):active {
+  transform: scale(0.96);
+}
+
+/* Subtle float on progress stats */
+.progress-stat {
+  transition: transform 0.2s ease;
+}
+.progress-stat:hover {
+  transform: translateY(-2px);
+}
+
+/* Drive menu items */
+.drive-item {
+  transition: transform 0.15s ease, background 0.15s ease;
+}
+.drive-item:hover {
+  transform: translateX(3px);
+}
+
+/* Top files table rows */
+#topfiles-table tbody tr {
+  transition: transform 0.15s ease, background 0.15s ease;
+}
+#topfiles-table tbody tr:hover {
+  transform: scale(1.002);
+}
+
+/* Smooth page load animation */
+#main-layout {
+  animation: fadeIn 0.3s ease;
+}
+@keyframes fadeIn {
+  from { opacity: 0; transform: translateY(6px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+/* Splitter hover glow */
+#v-splitter, #h-splitter, #tf-splitter {
+  transition: background 0.2s ease, box-shadow 0.2s ease;
+}
+#v-splitter:hover, #h-splitter:hover, #tf-splitter:hover {
+  box-shadow: 0 0 8px rgba(56,139,253,0.4);
+}
+
+/* Light theme adjustments */
+body.light-theme .card:hover {
+  box-shadow: 0 6px 20px rgba(0,0,0,0.1);
+}
+body.light-theme .tree-row.selected {
+  animation: pulse-glow-light 2s ease-in-out infinite;
+}
+@keyframes pulse-glow-light {
+  0%, 100% { box-shadow: inset 3px 0 0 var(--accent); }
+  50% { box-shadow: inset 3px 0 0 var(--accent), 0 0 8px rgba(56,139,253,0.2); }
+}
+
+/* ═══════════════════════════════════════════════════════════════
+   Scan History (start page)
+   ═══════════════════════════════════════════════════════════════ */
+.history-header {
+  font-size: 12px;
+  color: var(--text-secondary);
+  margin-bottom: 8px;
+  font-weight: 600;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.history-clear-btn {
+  margin-left: auto;
+  padding: 2px 8px;
+  font-size: 11px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--bg-tertiary);
+  color: var(--text-muted);
+  cursor: pointer;
+}
+.history-clear-btn:hover {
+  color: var(--text-primary);
+  border-color: var(--accent);
+}
+.history-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 8px;
+  border-radius: 6px;
+  cursor: pointer;
+  font-size: 12px;
+  color: var(--text-primary);
+}
+.history-item:hover {
+  background: var(--bg-hover);
+}
+.history-pin {
+  font-size: 12px;
+  cursor: pointer;
+  color: var(--text-muted);
+}
+.history-pin.pinned {
+  color: var(--accent-orange);
+}
+.history-folder {
+  font-size: 13px;
+}
+.history-path {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.history-del {
+  font-size: 12px;
+  color: var(--text-muted);
+  cursor: pointer;
+  padding: 0 2px;
+}
+.history-del:hover {
+  color: var(--accent-red);
+}
+.history-toggle {
+  text-align: center;
+  padding: 4px 8px;
+  font-size: 11px;
+  color: var(--accent);
+  cursor: pointer;
+  user-select: none;
+}
+.history-toggle:hover {
+  text-decoration: underline;
+}
+
+/* ═══════════════════════════════════════════════════════════════
+   Welcome Placeholder
+   ═══════════════════════════════════════════════════════════════ */
+.welcome-placeholder {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  padding-top: 24px;
+  padding-bottom: 24px;
+  overflow-y: auto;
+  background: var(--bg-primary);
+  z-index: 10;
+  /* The placeholder covers the whole content area, but the diagram-mode
+     and type-filter controls underneath must stay clickable even before
+     the first scan. Only its own interactive elements capture events. */
+  pointer-events: none;
+}
+.welcome-placeholder button,
+.welcome-placeholder a,
+.welcome-placeholder input,
+.welcome-placeholder select,
+.welcome-placeholder [tabindex] {
+  pointer-events: auto;
+}
+.welcome-placeholder.hidden {
+  display: none;
+}
+#welcome-onboarding.hidden {
+  display: none;
+}
+.welcome-content {
+  text-align: center;
+  max-width: 420px;
+  padding: 24px;
+  box-sizing: border-box;
+}
+.welcome-icon {
+  font-size: 48px;
+  margin-bottom: 8px;
+  opacity: 0.8;
+}
+.welcome-title {
+  font-size: 22px;
+  font-weight: 600;
+  color: var(--text-primary);
+  margin: 0 0 6px 0;
+}
+.welcome-subtitle {
+  font-size: 14px;
+  color: var(--text-secondary);
+  margin: 0 0 14px 0;
+}
+#welcome-star-rating {
+  transition: transform 0.15s ease, text-shadow 0.15s ease;
+}
+#welcome-star-rating:hover {
+  transform: scale(1.15);
+  text-shadow: 0 0 12px rgba(255, 215, 0, 0.6);
+}
+#welcome-star-rating:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+.welcome-scan-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 14px 32px;
+  font-size: 16px;
+  font-weight: 600;
+  color: #fff;
+  background: linear-gradient(135deg, #238636, #2ea043);
+  border: none;
+  border-radius: 8px;
+  cursor: pointer;
+  box-shadow: 0 4px 16px rgba(35,134,54,0.3);
+  transition: transform 0.15s, box-shadow 0.15s;
+}
+.welcome-scan-btn:hover {
+  transform: translateY(-1px);
+  box-shadow: 0 6px 24px rgba(35,134,54,0.4);
+}
+.welcome-scan-btn:active {
+  transform: translateY(0);
+}
+.welcome-browse-btn {
+  display: inline-block;
+  margin-top: 12px;
+  margin-left: 8px;
+  padding: 10px 20px;
+  font-size: 13px;
+  color: var(--text-primary);
+  background: var(--bg-tertiary);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  cursor: pointer;
+  transition: background 0.15s;
+}
+.welcome-browse-btn:hover {
+  background: var(--bg-hover);
+}
+/* The close button is absolutely positioned, so its containing block must be
+   the onboarding banner itself — otherwise the ✖ floats to the page edge. */
+#welcome-onboarding {
+  position: relative;
+}
+.welcome-close {
+  position: absolute;
+  top: 12px;
+  right: 16px;
+  width: 32px;
+  height: 32px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: none;
+  border: none;
+  border-radius: 8px;
+  color: var(--text-muted);
+  font-size: 16px;
+  cursor: pointer;
+  padding: 0;
+  transition: background var(--transition-fast), color var(--transition-fast);
+}
+.welcome-close:hover {
+  background: var(--bg-hover);
+  color: var(--text-primary);
+}
+

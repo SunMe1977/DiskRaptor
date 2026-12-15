@@ -18,14 +18,14 @@
 //   dr_find_duplicates – synchronous duplicate scan (blocking)
 #![allow(clippy::missing_safety_doc)]
 use crate::scanner::tree::{format_size, BorrowedChunk, ScanStats, TreeNodeArena};
-use crate::streaming::chunker::chunk_size;
-use tracing::{info, error};
 use crate::scanner::walker;
+use crate::streaming::chunker::chunk_size;
+use tracing::{error, info};
 
+use parking_lot::Mutex;
 use std::ffi::{CStr, CString};
 use std::os::raw::c_char;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use parking_lot::Mutex;
 use std::time::Instant;
 
 struct ScanState {
@@ -77,6 +77,7 @@ pub unsafe extern "C" fn dr_start_scan(json_config: *const c_char) -> *mut c_cha
     if json_config.is_null() {
         return make_json_error("json_config is null");
     }
+    // SAFETY: null checked above; the FFI contract requires a valid NUL-terminated C string, only read (copied) here.
     let config_str = match unsafe { CStr::from_ptr(json_config) }.to_str() {
         Ok(s) => s.to_string(),
         Err(e) => return make_json_error(&format!("invalid config UTF-8: {}", e)),
@@ -170,7 +171,11 @@ pub unsafe extern "C" fn dr_start_scan(json_config: *const c_char) -> *mut c_cha
 
             match walker::scan_directory_with_progress(config, progress) {
                 Ok(sr) => {
-                    info!(files = sr.stats.total_files, dirs = sr.stats.total_dirs, "Scan completed");
+                    info!(
+                        files = sr.stats.total_files,
+                        dirs = sr.stats.total_dirs,
+                        "Scan completed"
+                    );
                     let elapsed = sr.stats.scan_time_ms;
                     // Chunk count only — chunk payloads are sliced from the
                     // arena on demand in `dr_get_chunk` (clone-free).
@@ -303,7 +308,13 @@ pub unsafe extern "C" fn dr_get_chunk(c: u32) -> *mut c_char {
             let total = d.arena.len() as u64;
             let start = (c as u64 * size) as usize;
             let end = ((c as u64 + 1) * size).min(total) as usize;
-            let chunk = BorrowedChunk::new(c, d.total_chunks, total as u32, start as u32, &d.arena.nodes[start..end]);
+            let chunk = BorrowedChunk::new(
+                c,
+                d.total_chunks,
+                total as u32,
+                start as u32,
+                &d.arena.nodes[start..end],
+            );
             if let Ok(json) = serde_json::to_string(&chunk) {
                 drop(g);
                 return to_c_string(&json);
@@ -350,9 +361,12 @@ pub unsafe extern "C" fn dr_find_duplicates(path: *const c_char) -> *mut c_char 
     }
     // SAFETY: `path` must be a valid, NUL-terminated C string that remains
     // valid for the duration of this call; it is only read, never retained.
-    let path_str = unsafe { CStr::from_ptr(path) }.to_string_lossy().into_owned();
+    let path_str = unsafe { CStr::from_ptr(path) }
+        .to_string_lossy()
+        .into_owned();
 
-    let (dup_groups, total_files, wasted) = crate::scanner::duplicates::find_duplicate_groups(&path_str);
+    let (dup_groups, total_files, wasted) =
+        crate::scanner::duplicates::find_duplicate_groups(&path_str);
     let result = serde_json::json!({
         "groups": dup_groups,
         "totalFilesScanned": total_files,

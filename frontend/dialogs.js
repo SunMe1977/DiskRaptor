@@ -4,15 +4,25 @@
   // Custom modal dialogs that replace native prompt()/confirm()/alert().
   // Native dialogs are blocked/unstyled inside Tauri v2 webviews.
 
-  function dialog({ message, placeholder, confirmText, cancelText, value }) {
+  // anchored: dock the card to the bottom-right corner instead of covering
+  // the center of the scan window (used for the timeout/permission retry
+  // prompt, where the user should keep seeing their scan results).
+  // initialFocus: "cancel" focuses the safe button instead of the primary.
+  function dialog({ message, placeholder, confirmText, cancelText, value, anchored, initialFocus }) {
     return new Promise(function (resolve) {
+      const previouslyFocused = document.activeElement;
       const overlay = document.createElement("div");
+      // Anchored variant: transparent, click-through backdrop — only the
+      // card itself (bottom-right corner) captures the pointer, so the
+      // scan window behind stays fully visible and usable.
       overlay.style.cssText =
-        "position:fixed;inset:0;z-index:10000;background:rgba(0,0,0,0.55);" +
-        "display:flex;align-items:center;justify-content:center;";
-      overlay.className = "dlg-overlay";
+        "position:fixed;inset:0;z-index:10000;" +
+        (anchored
+          ? "background:transparent;pointer-events:none;display:flex;align-items:flex-end;justify-content:flex-end;padding:16px;"
+          : "background:rgba(0,0,0,0.55);display:flex;align-items:center;justify-content:center;");
+      overlay.className = anchored ? "dlg-overlay dlg-anchored" : "dlg-overlay";
       overlay.setAttribute("role", "dialog");
-      overlay.setAttribute("aria-modal", "true");
+      if (!anchored) overlay.setAttribute("aria-modal", "true");
       overlay.setAttribute(
         "aria-label",
         String(message || "").split("\n")[0].slice(0, 120) || "Dialog",
@@ -22,7 +32,8 @@
       card.style.cssText =
         "background:var(--bg-secondary,#1c2128);border:1px solid var(--border,#30363d);" +
         "border-radius:12px;max-width:420px;width:90%;box-shadow:0 16px 48px rgba(0,0,0,0.5);" +
-         "overflow:hidden;max-height:90vh;display:flex;flex-direction:column;";
+        "overflow:hidden;max-height:90vh;display:flex;flex-direction:column;" +
+        (anchored ? "pointer-events:auto;" : "");
       card.className = "dlg-card";
 
       const body = document.createElement("div");
@@ -63,6 +74,11 @@
         if (untrap) { untrap(); untrap = null; }
         document.removeEventListener("keydown", onKey);
         if (overlay.parentNode) overlay.parentNode.removeChild(overlay);
+        // Return focus to whatever had it before the popup, so dismissing
+        // an error never strands keyboard focus on <body>.
+        if (previouslyFocused && document.contains(previouslyFocused)) {
+          previouslyFocused.focus();
+        }
         resolve(result);
       }
 
@@ -72,8 +88,10 @@
       }
       document.addEventListener("keydown", onKey);
 
+      let cancelBtn = null;
       if (cancelText) {
         const cancel = makeBtn(cancelText, false);
+        cancelBtn = cancel;
         cancel.addEventListener("click", function () { close(null); });
         footer.appendChild(cancel);
       }
@@ -88,6 +106,7 @@
       card.appendChild(footer);
       document.body.appendChild(overlay);
       if (input) input.focus();
+      else if (initialFocus === "cancel" && cancelBtn) cancelBtn.focus();
       else if (ok) ok.focus();
       untrap = trapFocus(card);
     });
@@ -138,11 +157,13 @@
    * @param {string} [noText] - Custom no button text
    * @returns {Promise<boolean>} Resolves true for yes, false for no
    */
-  function yesNoDialog(message, yesText, noText) {
+  function yesNoDialog(message, yesText, noText, opts) {
     return dialog({
       message,
       confirmText: yesText || window.t("dialog.yes") || "Yes",
       cancelText: noText || window.t("dialog.no") || "No",
+      anchored: !!(opts && opts.anchored),
+      initialFocus: opts && opts.initialFocus,
     });
   }
 
@@ -151,8 +172,13 @@
    * @param {string} message - The message to display
    * @returns {Promise<void>}
    */
-  function alertDialog(message) {
-    return dialog({ message, confirmText: window.t("dialog.ok") || "OK" });
+  function alertDialog(message, opts) {
+    return dialog({
+      message,
+      confirmText: window.t("dialog.ok") || "OK",
+      anchored: !!(opts && opts.anchored),
+      initialFocus: opts && opts.initialFocus,
+    });
   }
 
   /**

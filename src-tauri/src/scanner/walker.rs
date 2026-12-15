@@ -1,5 +1,15 @@
-﻿use crate::scanner::tree::*;
+//! Scanner lock discipline (applies to ntfs_fast/macos_fast workers too):
+//! 1. Never hold a `Mutex` across I/O, progress callbacks, or channel sends.
+//! 2. Fixed acquisition order when nesting is unavoidable:
+//!    queue/cv -> errors -> termination -> accumulators (top_files/file_types).
+//!    Do not introduce a reverse-order acquisition.
+//! 3. Hot accumulators use worker-local maps merged once at join
+//!    (`FileTypeAccum::merge`); the shared `add`/`insert` paths stay correct
+//!    under contention but are not the parallel fast path.
+//! 4. Atomics (`files_found`/`dirs_found`/`bytes_found`, cancel/stop flags)
+//!    carry the per-entry counters so workers never lock to count.
 use crate::scanner::activity::{record_error, ScanActivity};
+use crate::scanner::tree::*;
 use anyhow::Result;
 use parking_lot::Mutex;
 use std::collections::HashMap;
@@ -7,7 +17,7 @@ use std::path::Path;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Arc;
 use std::time::Instant;
-use tracing::{warn, error};
+use tracing::{error, warn};
 
 /// Validate scan root path to prevent path traversal and ensure safety.
 fn validate_scan_root(root: &str) -> Result<()> {
@@ -90,7 +100,9 @@ impl Default for ScanConfig {
             activity: Arc::new(super::activity::ScanActivity::default()),
             errors: std::sync::Arc::new(parking_lot::Mutex::new(Vec::new())),
             cancelled: None,
-            live_entries: std::sync::Arc::new(parking_lot::Mutex::new(std::collections::VecDeque::new())),
+            live_entries: std::sync::Arc::new(parking_lot::Mutex::new(
+                std::collections::VecDeque::new(),
+            )),
             live_cap: 1000,
         }
     }
@@ -194,18 +206,22 @@ impl TopFilesAccum {
         let idx = files
             .binary_search_by(|f| f.size.cmp(&size).reverse())
             .unwrap_or_else(|e| e);
-        files.insert(idx, TopFileEntry {
-            // Only materialize the owned path string once the entry is actually
-            // kept — callers pass a borrowed path to avoid allocating a String
-            // for every scanned file that never makes the top-N.
-            path: path.to_string(),
-            size,
-            size_human: format_size(size),
-        });
+        files.insert(
+            idx,
+            TopFileEntry {
+                // Only materialize the owned path string once the entry is actually
+                // kept — callers pass a borrowed path to avoid allocating a String
+                // for every scanned file that never makes the top-N.
+                path: path.to_string(),
+                size,
+                size_human: format_size(size),
+            },
+        );
         if files.len() > max_count {
             files.truncate(max_count);
         }
-        self.min_size.store(files.last().map(|f| f.size).unwrap_or(0), Ordering::Relaxed);
+        self.min_size
+            .store(files.last().map(|f| f.size).unwrap_or(0), Ordering::Relaxed);
     }
     pub fn into_inner(self) -> Vec<TopFileEntry> {
         self.files.into_inner()
@@ -224,6 +240,27 @@ impl Default for FileTypeAccum {
 }
 impl FileTypeAccum {
     pub fn add(&self, path: &str, size: u64) {
+        // Fast path (the overwhelmingly common case): a single-part,
+        // already-lowercase ASCII extension. Look it up by &str so a cache
+        // hit allocates nothing at all; file_ext_lower (Vec + joins) is only
+        // paid on misses/multi-part/uppercase names.
+        let p = Path::new(path);
+        if let Some(ext) = p.extension().and_then(|e| e.to_str()) {
+            let single = p
+                .file_stem()
+                .and_then(|s| Path::new(s).extension())
+                .is_none();
+            if single && ext.is_ascii() && !ext.bytes().any(|b| b.is_ascii_uppercase()) {
+                let mut map = self.map.lock();
+                if let Some(entry) = map.get_mut(ext) {
+                    entry.0 += 1;
+                    entry.1 += size;
+                } else {
+                    map.insert(ext.to_string(), (1, size));
+                }
+                return;
+            }
+        }
         let ext = file_ext_lower(path);
         let mut map = self.map.lock();
         let entry = map.entry(ext).or_insert((0, 0));
@@ -326,12 +363,7 @@ fn child_depth(arena: &TreeNodeArena, parent: u32, root_idx: u32) -> u16 {
 }
 
 #[allow(clippy::let_and_return)]
-fn alloc_directory(
-    arena: &mut TreeNodeArena,
-    name: String,
-    parent: u32,
-    depth: u16,
-) -> u32 {
+fn alloc_directory(arena: &mut TreeNodeArena, name: String, parent: u32, depth: u16) -> u32 {
     let idx = arena.alloc(TreeNode {
         name,
         size: 0,
@@ -380,7 +412,6 @@ fn link_child(arena: &mut TreeNodeArena, lc: &mut HashMap<u32, u32>, parent: u32
     lc.insert(parent, child);
 }
 
-
 // â”€â”€â”€ macOS scanner (jwalk parallel traversal) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 // Uses jwalk for parallel directory walking, significantly faster
 // than the single-threaded read_dir approach on multi-core systems.
@@ -394,7 +425,7 @@ mod platform {
         root_path: &str,
     ) -> Result<ScanResult> {
         validate_scan_root(root_path)?; // Validate before starting
-        // Check for memory pressure before starting large scans
+                                        // Check for memory pressure before starting large scans
         crate::scanner::tree::check_memory_pressure(512)?;
         let start = Instant::now();
         let skip_dirs = Arc::new(config.skip_dirs.clone());
@@ -428,19 +459,36 @@ mod platform {
         // hook, so Linux/fallback scans can still time out on a slow, moving
         // batch. Fixing that requires changing traversal or the dependency;
         // a timer heartbeat would instead conceal genuinely blocked I/O.
-        let mut entries = WalkDir::new(root_path).follow_links(config.follow_symlinks).sort(false).parallelism(jwalk::Parallelism::RayonNewPool(std::thread::available_parallelism().map(|n| n.get()).unwrap_or(4).clamp(1, 8))).into_iter();
+        let mut entries = WalkDir::new(root_path)
+            .follow_links(config.follow_symlinks)
+            .sort(false)
+            .parallelism(jwalk::Parallelism::RayonNewPool(
+                std::thread::available_parallelism()
+                    .map(|n| n.get())
+                    .unwrap_or(4)
+                    .clamp(1, 8),
+            ))
+            .into_iter();
         loop {
             if cancel.as_ref().is_some_and(|cf| cf.load(Ordering::Relaxed)) {
                 termination = ScanTermination::Cancelled;
                 break;
             }
-            if let Some(message) = config.activity.timeout_message(config.scan_timeout_secs, root_path) {
+            if let Some(message) = config
+                .activity
+                .timeout_message(config.scan_timeout_secs, root_path)
+            {
                 record_error(&config.errors, message);
                 termination = ScanTermination::TimedOut;
                 break;
             }
-            let operation = config.activity.operation(root_path, "jwalk next (scan root; internal active directory unknown)");
-            let Some(entry_result) = entries.next() else { break; };
+            let operation = config.activity.operation(
+                root_path,
+                "jwalk next (scan root; internal active directory unknown)",
+            );
+            let Some(entry_result) = entries.next() else {
+                break;
+            };
             config.activity.progress();
             drop(operation);
             if arena.nodes.len() > node_cap {
@@ -470,11 +518,13 @@ mod platform {
             }
 
             let is_dir = entry.file_type().is_dir();
-            let parent = os_path
+            // Borrowed lookup: allocating the parent String per entry was
+            // pure waste — ptix is only mutated on directories below.
+            let pi = os_path
                 .parent()
-                .map(|p| p.to_string_lossy().to_string())
-                .unwrap_or_else(|| root_path.into());
-            let pi = *ptix.get(&parent).unwrap_or(&root_idx);
+                .and_then(|p| ptix.get(p.to_string_lossy().as_ref()))
+                .copied()
+                .unwrap_or(root_idx);
 
             if path_is_skipped(&path_buf, &skip_dirs) {
                 continue;
@@ -490,12 +540,23 @@ mod platform {
                 let _operation = config.activity.operation(&path_buf, "metadata");
                 let meta = entry.metadata();
                 config.activity.progress();
-                if let Err(ref e) = meta { record_error(&config.errors, format!("metadata: {:?}: {}", path_buf, e)); }
+                if let Err(ref e) = meta {
+                    record_error(&config.errors, format!("metadata: {:?}: {}", path_buf, e));
+                }
                 let sz = meta.as_ref().map(|m| m.len()).unwrap_or(0);
                 bytes_found += sz;
                 let depth = child_depth(&arena, pi, root_idx);
-                let mtime = meta.as_ref()
-                    .map(|m| m.modified().map(|t| t.duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_secs()).unwrap_or(0))
+                let mtime = meta
+                    .as_ref()
+                    .map(|m| {
+                        m.modified()
+                            .map(|t| {
+                                t.duration_since(std::time::UNIX_EPOCH)
+                                    .unwrap_or_default()
+                                    .as_secs()
+                            })
+                            .unwrap_or(0)
+                    })
                     .unwrap_or(0);
                 let fname = file_name.into_owned();
                 if sz > 0 {
@@ -511,7 +572,15 @@ mod platform {
             }
         }
         progress(files_found, dirs_found, bytes_found, "Finalizing tree...");
-        finish_scan(start, arena, top_files, file_types, progress, termination, &config.activity)
+        finish_scan(
+            start,
+            arena,
+            top_files,
+            file_types,
+            progress,
+            termination,
+            &config.activity,
+        )
     }
 }
 
@@ -529,7 +598,9 @@ pub(crate) fn finish_scan(
     let mut total_files: u64 = 0;
     let mut total_dirs: u64 = 1; // root is a directory
     for i in (1..n).rev() {
-        if i.is_multiple_of(1024) { activity.progress(); }
+        if i.is_multiple_of(1024) {
+            activity.progress();
+        }
         let node = &arena.nodes[i];
         let p = node.parent;
         let s = node.size;
@@ -569,7 +640,11 @@ pub(crate) fn finish_scan(
             }
         },
     };
-    Ok(ScanResult { arena, stats, termination })
+    Ok(ScanResult {
+        arena,
+        stats,
+        termination,
+    })
 }
 
 /// Simple walkdir-based scanner (fallback for when Win32 scanner panics)
@@ -580,7 +655,7 @@ pub fn scan_simple(
 ) -> Result<ScanResult> {
     use walkdir::WalkDir;
     validate_scan_root(root_path)?; // Validate before starting
-    // Check for memory pressure before starting large scans
+                                    // Check for memory pressure before starting large scans
     crate::scanner::tree::check_memory_pressure(512)?;
     let start = Instant::now();
     let skip_dirs = Arc::new(config.skip_dirs.clone());
@@ -612,17 +687,29 @@ pub fn scan_simple(
     let mut entries = WalkDir::new(root_path).follow_links(false).into_iter();
     let mut current_directory = root_path.to_owned();
     loop {
-        if config.cancelled.as_ref().is_some_and(|cf| cf.load(Ordering::Relaxed)) {
+        if config
+            .cancelled
+            .as_ref()
+            .is_some_and(|cf| cf.load(Ordering::Relaxed))
+        {
             termination = ScanTermination::Cancelled;
             break;
         }
-        if let Some(message) = config.activity.timeout_message(config.scan_timeout_secs, root_path) {
+        if let Some(message) = config
+            .activity
+            .timeout_message(config.scan_timeout_secs, root_path)
+        {
             record_error(&config.errors, message);
             termination = ScanTermination::TimedOut;
             break;
         }
-        let operation = config.activity.operation(&current_directory, "walkdir next (last yielded directory; internal active directory unknown)");
-        let Some(entry_result) = entries.next() else { break; };
+        let operation = config.activity.operation(
+            &current_directory,
+            "walkdir next (last yielded directory; internal active directory unknown)",
+        );
+        let Some(entry_result) = entries.next() else {
+            break;
+        };
         config.activity.progress();
         drop(operation);
         if arena.nodes.len() > node_cap {
@@ -642,21 +729,27 @@ pub fn scan_simple(
             }
         };
         let full = entry.path().to_string_lossy().to_string();
-        if entry.file_type().is_dir() { current_directory.clone_from(&full); }
+        if entry.file_type().is_dir() {
+            current_directory.clone_from(&full);
+        }
         if full == root_path {
             continue;
         }
         if iter_count.is_multiple_of(100) {
-            push_live(&config.live_entries, entry.file_name().to_string_lossy().as_ref(), config.live_cap);
+            push_live(
+                &config.live_entries,
+                entry.file_name().to_string_lossy().as_ref(),
+                config.live_cap,
+            );
         }
         let file_name = entry.file_name().to_string_lossy().to_string();
         let is_dir = entry.file_type().is_dir();
-        let parent = entry
+        let pi = entry
             .path()
             .parent()
-            .map(|p| p.to_string_lossy().to_string())
-            .unwrap_or_else(|| root_path.into());
-        let pi = *ptix.get(&parent).unwrap_or(&root_idx);
+            .and_then(|p| ptix.get(p.to_string_lossy().as_ref()))
+            .copied()
+            .unwrap_or(root_idx);
         if path_is_skipped(&full, &skip_dirs) {
             continue;
         }
@@ -671,7 +764,9 @@ pub fn scan_simple(
             let _operation = config.activity.operation(&full, "metadata");
             let meta = entry.metadata();
             config.activity.progress();
-            if let Err(ref e) = meta { record_error(&config.errors, format!("metadata: {:?}: {}", full, e)); }
+            if let Err(ref e) = meta {
+                record_error(&config.errors, format!("metadata: {:?}: {}", full, e));
+            }
             let sz = meta.map(|m| m.len()).unwrap_or(0);
             bytes_found += sz;
             let depth = child_depth(&arena, pi, root_idx);
@@ -688,7 +783,15 @@ pub fn scan_simple(
         }
     }
     progress(files_found, dirs_found, bytes_found, "Finalizing tree...");
-    finish_scan(start, arena, top_files, file_types, progress, termination, &config.activity)
+    finish_scan(
+        start,
+        arena,
+        top_files,
+        file_types,
+        progress,
+        termination,
+        &config.activity,
+    )
 }
 
 fn log_panic(context: &str, panic: Box<dyn std::any::Any + Send>) {
@@ -808,6 +911,65 @@ fn empty_scan_result(root_path: &str) -> Result<ScanResult> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Lock-discipline stress: hammer both shared accumulators from many
+    /// threads at once (the fast-walker contention pattern) and verify the
+    /// final totals are exact — a lost update or deadlock fails loudly here.
+    #[test]
+    fn test_accumulators_concurrent_stress() {
+        let types = std::sync::Arc::new(FileTypeAccum::default());
+        let tops = std::sync::Arc::new(TopFilesAccum::default());
+        let threads = 8;
+        let per_thread = 2_000u64;
+        std::thread::scope(|scope| {
+            for t in 0..threads {
+                let types = types.clone();
+                let tops = tops.clone();
+                scope.spawn(move || {
+                    for i in 0..per_thread {
+                        types.add(&format!("f{}.txt", i), 10);
+                        if t == 0 && i == 0 {
+                            tops.insert("big.bin", 1_000_000, 10);
+                        }
+                    }
+                });
+            }
+        });
+        let breakdown = std::sync::Arc::try_unwrap(types)
+            .unwrap_or_else(|_| panic!("all workers joined"))
+            .into_sorted();
+        assert_eq!(breakdown.len(), 1);
+        assert_eq!(breakdown[0].extension, "txt");
+        assert_eq!(breakdown[0].count, threads as u64 * per_thread);
+        assert_eq!(breakdown[0].total_size, threads as u64 * per_thread * 10);
+        let top = std::sync::Arc::try_unwrap(tops)
+            .unwrap_or_else(|_| panic!("all workers joined"))
+            .into_inner();
+        assert_eq!(top.len(), 1);
+        assert_eq!(top[0].size, 1_000_000);
+    }
+
+    #[test]
+    fn test_file_type_accum_fast_path_and_multipart() {
+        let accum = FileTypeAccum::default();
+        accum.add("a.txt", 10);
+        accum.add("b.TXT", 20); // uppercase must merge into the same "txt" key
+        accum.add("c.tar.gz", 30); // multi-part keys keep both components
+        accum.add("d", 40); // no extension
+        accum.add("e.PDF", 50);
+        let sorted = accum.into_sorted();
+        let get = |ext: &str| {
+            sorted
+                .iter()
+                .find(|f| f.extension == ext)
+                .map(|f| (f.count, f.total_size))
+        };
+        assert_eq!(get("txt"), Some((2, 30)));
+        assert_eq!(get("tar.gz"), Some((1, 30)));
+        assert_eq!(get("(none)"), Some((1, 40)));
+        assert_eq!(get("pdf"), Some((1, 50)));
+        assert_eq!(file_ext_lower("x/archive.TAR.GZ"), "tar.gz");
+    }
 
     #[test]
     fn test_top_files_empty() {
@@ -936,13 +1098,18 @@ mod tests {
             r.as_ref().err(),
             start.elapsed().as_millis()
         );
-        assert!(start.elapsed().as_secs() < 5, "scan hung on nonexistent path");
+        assert!(
+            start.elapsed().as_secs() < 5,
+            "scan hung on nonexistent path"
+        );
     }
 
     /// Canonicalize an arena into a sortable, comparable form so parallel scans
     /// with different node orders can be compared directly.
     #[cfg(target_os = "macos")]
-    fn canonical(arena: &crate::scanner::tree::TreeNodeArena) -> Vec<(String, u8, u64, u64, u64, u64)> {
+    fn canonical(
+        arena: &crate::scanner::tree::TreeNodeArena,
+    ) -> Vec<(String, u8, u64, u64, u64, u64)> {
         let mut paths: Vec<String> = vec![String::new(); arena.nodes.len()];
         for i in 1..arena.nodes.len() {
             let n = &arena.nodes[i];
@@ -999,8 +1166,8 @@ mod tests {
             root_path: root.clone(),
             ..Default::default()
         };
-        let jwalk = crate::scanner::walker::platform::scan(&jwalk_cfg, &cb, &root)
-            .expect("jwalk scan ok");
+        let jwalk =
+            crate::scanner::walker::platform::scan(&jwalk_cfg, &cb, &root).expect("jwalk scan ok");
 
         let fast_nodes = canonical(&fast.arena);
         let jwalk_nodes = canonical(&jwalk.arena);
@@ -1020,21 +1187,36 @@ mod tests {
 
     #[test]
     fn test_path_is_skipped_bare_component() {
-        assert!(path_is_skipped("/home/user/Windows/system32", &["Windows".into()]));
-        assert!(path_is_skipped("C:\\Users\\user\\target\\debug", &["target".into()]));
+        assert!(path_is_skipped(
+            "/home/user/Windows/system32",
+            &["Windows".into()]
+        ));
+        assert!(path_is_skipped(
+            "C:\\Users\\user\\target\\debug",
+            &["target".into()]
+        ));
         assert!(!path_is_skipped("/home/user/myproject", &["target".into()]));
     }
 
     #[test]
     fn test_path_is_skipped_full_path_prefix() {
-        assert!(path_is_skipped("C:\\Users\\user\\Projects", &["C:\\Users\\user\\Projects".into()]));
-        assert!(path_is_skipped("C:\\Users\\user\\Projects\\sub", &["C:\\Users\\user\\Projects".into()]));
+        assert!(path_is_skipped(
+            "C:\\Users\\user\\Projects",
+            &["C:\\Users\\user\\Projects".into()]
+        ));
+        assert!(path_is_skipped(
+            "C:\\Users\\user\\Projects\\sub",
+            &["C:\\Users\\user\\Projects".into()]
+        ));
     }
 
     #[test]
     fn test_path_is_skipped_partial_name_ignored() {
         // "bin" should NOT match "binary_folder" or "/usr/bin"
-        assert!(!path_is_skipped("/home/user/binary_folder", &["bin".into()]));
+        assert!(!path_is_skipped(
+            "/home/user/binary_folder",
+            &["bin".into()]
+        ));
     }
 
     #[test]
@@ -1090,16 +1272,29 @@ mod tests {
         use super::super::tree::{NodeType, TreeNodeArena};
         let mut arena = TreeNodeArena::new();
         let root = arena.alloc(super::super::tree::TreeNode {
-            name: "root".into(), size: 0, file_count: 0, dir_count: 1,
-            node_type: NodeType::Directory, parent: u32::MAX,
-            first_child: u32::MAX, next_sibling: u32::MAX, depth: 0, chunk_id: 0, mtime: 0,
+            name: "root".into(),
+            size: 0,
+            file_count: 0,
+            dir_count: 1,
+            node_type: NodeType::Directory,
+            parent: u32::MAX,
+            first_child: u32::MAX,
+            next_sibling: u32::MAX,
+            depth: 0,
+            chunk_id: 0,
+            mtime: 0,
         });
         let child = super::alloc_directory(&mut arena, "src".into(), root, 1);
         assert_eq!(child, 1);
         assert!(arena.nodes[child as usize].is_directory());
         assert_eq!(arena.nodes[child as usize].depth, 1);
         assert_eq!(arena.nodes[root as usize].first_child, u32::MAX);
-        super::link_child(&mut arena, &mut std::collections::HashMap::new(), root, child);
+        super::link_child(
+            &mut arena,
+            &mut std::collections::HashMap::new(),
+            root,
+            child,
+        );
         assert_eq!(arena.nodes[root as usize].first_child, child);
     }
 
@@ -1108,9 +1303,17 @@ mod tests {
         use super::super::tree::{NodeType, TreeNodeArena};
         let mut arena = TreeNodeArena::new();
         let root = arena.alloc(super::super::tree::TreeNode {
-            name: "root".into(), size: 0, file_count: 0, dir_count: 1,
-            node_type: NodeType::Directory, parent: u32::MAX,
-            first_child: u32::MAX, next_sibling: u32::MAX, depth: 0, chunk_id: 0, mtime: 0,
+            name: "root".into(),
+            size: 0,
+            file_count: 0,
+            dir_count: 1,
+            node_type: NodeType::Directory,
+            parent: u32::MAX,
+            first_child: u32::MAX,
+            next_sibling: u32::MAX,
+            depth: 0,
+            chunk_id: 0,
+            mtime: 0,
         });
         let file = super::alloc_file(&mut arena, "main.rs".into(), 4096, root, 1, 1_700_000_000);
         assert_eq!(file, 1);
@@ -1124,9 +1327,17 @@ mod tests {
         use super::super::tree::{NodeType, TreeNodeArena};
         let mut arena = TreeNodeArena::new();
         let root = arena.alloc(super::super::tree::TreeNode {
-            name: "root".into(), size: 0, file_count: 0, dir_count: 1,
-            node_type: NodeType::Directory, parent: u32::MAX,
-            first_child: u32::MAX, next_sibling: u32::MAX, depth: 0, chunk_id: 0, mtime: 0,
+            name: "root".into(),
+            size: 0,
+            file_count: 0,
+            dir_count: 1,
+            node_type: NodeType::Directory,
+            parent: u32::MAX,
+            first_child: u32::MAX,
+            next_sibling: u32::MAX,
+            depth: 0,
+            chunk_id: 0,
+            mtime: 0,
         });
         let d1 = super::alloc_directory(&mut arena, "a".into(), root, 1);
         let d2 = super::alloc_directory(&mut arena, "b".into(), root, 1);
@@ -1161,28 +1372,58 @@ mod tests {
         use super::super::tree::{NodeType, TreeNodeArena};
         let mut arena = TreeNodeArena::with_capacity(8);
         let root = arena.alloc(super::super::tree::TreeNode {
-            name: "root".into(), size: 300, file_count: 2, dir_count: 1,
-            node_type: NodeType::Directory, parent: u32::MAX,
-            first_child: u32::MAX, next_sibling: u32::MAX, depth: 0, chunk_id: 0, mtime: 0,
+            name: "root".into(),
+            size: 300,
+            file_count: 2,
+            dir_count: 1,
+            node_type: NodeType::Directory,
+            parent: u32::MAX,
+            first_child: u32::MAX,
+            next_sibling: u32::MAX,
+            depth: 0,
+            chunk_id: 0,
+            mtime: 0,
         });
         arena.alloc(super::super::tree::TreeNode {
-            name: "a.txt".into(), size: 100, file_count: 1, dir_count: 0,
-            node_type: NodeType::File, parent: root,
-            first_child: u32::MAX, next_sibling: u32::MAX, depth: 1, chunk_id: 0, mtime: 0,
+            name: "a.txt".into(),
+            size: 100,
+            file_count: 1,
+            dir_count: 0,
+            node_type: NodeType::File,
+            parent: root,
+            first_child: u32::MAX,
+            next_sibling: u32::MAX,
+            depth: 1,
+            chunk_id: 0,
+            mtime: 0,
         });
         arena.alloc(super::super::tree::TreeNode {
-            name: "b.txt".into(), size: 200, file_count: 1, dir_count: 0,
-            node_type: NodeType::File, parent: root,
-            first_child: u32::MAX, next_sibling: u32::MAX, depth: 1, chunk_id: 0, mtime: 0,
+            name: "b.txt".into(),
+            size: 200,
+            file_count: 1,
+            dir_count: 0,
+            node_type: NodeType::File,
+            parent: root,
+            first_child: u32::MAX,
+            next_sibling: u32::MAX,
+            depth: 1,
+            chunk_id: 0,
+            mtime: 0,
         });
         let top = std::sync::Arc::new(TopFilesAccum::default());
         let ft = std::sync::Arc::new(FileTypeAccum::default());
         let activity = std::sync::Arc::new(super::super::activity::ScanActivity::default());
-         let progress: ScanProgressCallback = Box::new(|_, _, _, _| {});
-         let result = super::finish_scan(
-             std::time::Instant::now(), arena, top, ft,
-             &progress, ScanTermination::Completed, &activity,
-         ).unwrap();
+        let progress: ScanProgressCallback = Box::new(|_, _, _, _| {});
+        let result = super::finish_scan(
+            std::time::Instant::now(),
+            arena,
+            top,
+            ft,
+            &progress,
+            ScanTermination::Completed,
+            &activity,
+        )
+        .unwrap();
         assert_eq!(result.stats.total_files, 2);
         assert_eq!(result.stats.total_dirs, 1);
         assert_eq!(result.stats.total_size, 600);
@@ -1192,7 +1433,8 @@ mod tests {
     /// Running the scan twice on the same directory must produce identical totals.
     #[test]
     fn test_scan_resume_restart_idempotent() {
-        let dir = std::env::temp_dir().join(format!("diskraptor_idempotent_{}", std::process::id()));
+        let dir =
+            std::env::temp_dir().join(format!("diskraptor_idempotent_{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::create_dir_all(dir.join("a/b/c")).unwrap();
@@ -1208,14 +1450,29 @@ mod tests {
         };
 
         // First scan
-        let r1 = super::scan_directory_with_progress(make_cfg(), Box::new(|_, _, _, _| {})).expect("scan 1 ok");
+        let r1 = super::scan_directory_with_progress(make_cfg(), Box::new(|_, _, _, _| {}))
+            .expect("scan 1 ok");
         // Second scan (simulating restart)
-        let r2 = super::scan_directory_with_progress(make_cfg(), Box::new(|_, _, _, _| {})).expect("scan 2 ok");
+        let r2 = super::scan_directory_with_progress(make_cfg(), Box::new(|_, _, _, _| {}))
+            .expect("scan 2 ok");
 
-        assert_eq!(r1.stats.total_files, r2.stats.total_files, "total_files must be identical on restart");
-        assert_eq!(r1.stats.total_dirs, r2.stats.total_dirs, "total_dirs must be identical on restart");
-        assert_eq!(r1.stats.total_size, r2.stats.total_size, "total_size must be identical on restart");
-        assert_eq!(r1.arena.nodes.len(), r2.arena.nodes.len(), "arena node count must be identical");
+        assert_eq!(
+            r1.stats.total_files, r2.stats.total_files,
+            "total_files must be identical on restart"
+        );
+        assert_eq!(
+            r1.stats.total_dirs, r2.stats.total_dirs,
+            "total_dirs must be identical on restart"
+        );
+        assert_eq!(
+            r1.stats.total_size, r2.stats.total_size,
+            "total_size must be identical on restart"
+        );
+        assert_eq!(
+            r1.arena.nodes.len(),
+            r2.arena.nodes.len(),
+            "arena node count must be identical"
+        );
 
         let _ = std::fs::remove_dir_all(&dir);
     }
@@ -1227,7 +1484,8 @@ mod tests {
         #[cfg(unix)]
         {
             use std::os::unix::fs::symlink;
-            let dir = std::env::temp_dir().join(format!("diskraptor_symlink_scan_{}", std::process::id()));
+            let dir = std::env::temp_dir()
+                .join(format!("diskraptor_symlink_scan_{}", std::process::id()));
             let _ = std::fs::remove_dir_all(&dir);
             std::fs::create_dir_all(&dir).unwrap();
             std::fs::create_dir_all(dir.join("real_dir")).unwrap();
@@ -1246,7 +1504,9 @@ mod tests {
                 follow_symlinks: false,
                 ..Default::default()
             };
-            let r_no_follow = super::scan_directory_with_progress(cfg_no_follow, Box::new(|_, _, _, _| {})).expect("scan no-follow ok");
+            let r_no_follow =
+                super::scan_directory_with_progress(cfg_no_follow, Box::new(|_, _, _, _| {}))
+                    .expect("scan no-follow ok");
 
             // The symlinks themselves should be counted, not their targets
             // link_to_dir should appear as a directory entry (the symlink)
@@ -1260,7 +1520,9 @@ mod tests {
                 follow_symlinks: true,
                 ..Default::default()
             };
-            let r_follow = super::scan_directory_with_progress(cfg_follow, Box::new(|_, _, _, _| {})).expect("scan follow ok");
+            let r_follow =
+                super::scan_directory_with_progress(cfg_follow, Box::new(|_, _, _, _| {}))
+                    .expect("scan follow ok");
 
             // Following symlinks should result in more entries (target contents included)
             // At minimum, the totals should differ
@@ -1275,7 +1537,8 @@ mod tests {
     /// This simulates: scan -> filter (skip dirs) -> delete some entries -> verify totals.
     #[test]
     fn test_totals_accurate_after_filter_and_delete() {
-        let dir = std::env::temp_dir().join(format!("diskraptor_filter_delete_{}", std::process::id()));
+        let dir =
+            std::env::temp_dir().join(format!("diskraptor_filter_delete_{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::create_dir_all(dir.join("keep_dir")).unwrap();
@@ -1292,15 +1555,22 @@ mod tests {
             skip_dirs: vec!["skip_dir".into()],
             ..Default::default()
         };
-        let r = super::scan_directory_with_progress(cfg, Box::new(|_, _, _, _| {})).expect("scan ok");
+        let r =
+            super::scan_directory_with_progress(cfg, Box::new(|_, _, _, _| {})).expect("scan ok");
 
         // Totals should only include keep_dir and root.txt, not skip_dir's contents
         // Note: the skip_dir itself may still be counted as a directory entry
         // but its contents (b.txt) should not be counted
-        assert_eq!(r.stats.total_files, 2, "total_files should be 2 (root.txt + keep_dir/a.txt)");
+        assert_eq!(
+            r.stats.total_files, 2,
+            "total_files should be 2 (root.txt + keep_dir/a.txt)"
+        );
         // total_dirs includes root + keep_dir (+ skip_dir if it's counted as a dir entry)
         assert!(r.stats.total_dirs >= 2, "total_dirs should be at least 2");
-        assert_eq!(r.stats.total_size, 150, "total_size should be 150 (50 + 100)");
+        assert_eq!(
+            r.stats.total_size, 150,
+            "total_size should be 150 (50 + 100)"
+        );
 
         // Verify skip_dir's contents are not in the arena
         let has_b_txt = r.arena.nodes.iter().any(|n| n.name == "b.txt");

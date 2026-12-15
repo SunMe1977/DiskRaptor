@@ -38,7 +38,10 @@ pub fn chunk_size(settings: &Option<serde_json::Value>) -> u32 {
 /// # Returns
 /// A vector of `TreeChunk` objects, each containing up to the configured chunk size.
 #[allow(dead_code)]
-pub fn chunk_tree(arena: &TreeNodeArena, settings: &Option<serde_json::Value>) -> Result<Vec<TreeChunk>> {
+pub fn chunk_tree(
+    arena: &TreeNodeArena,
+    settings: &Option<serde_json::Value>,
+) -> Result<Vec<TreeChunk>> {
     let size = chunk_size(settings);
     let total = arena.nodes.len() as u32;
     let total_chunks = total.div_ceil(size);
@@ -134,7 +137,11 @@ mod tests {
             name: name.into(),
             size,
             file_count: if node_type == NodeType::File { 1 } else { 0 },
-            dir_count: if node_type == NodeType::Directory { 1 } else { 0 },
+            dir_count: if node_type == NodeType::Directory {
+                1
+            } else {
+                0
+            },
             node_type,
             parent: u32::MAX,
             first_child: u32::MAX,
@@ -202,7 +209,11 @@ mod tests {
             last = child;
         }
         let chunks = chunk_tree(&arena, &None).unwrap();
-        assert!(chunks.len() >= 3, "expected >= 3 chunks, got {}", chunks.len());
+        assert!(
+            chunks.len() >= 3,
+            "expected >= 3 chunks, got {}",
+            chunks.len()
+        );
 
         // start_index continuity across chunks
         let mut expect_start = 0u32;
@@ -214,7 +225,8 @@ mod tests {
         assert_eq!(expect_start, arena.len() as u32);
 
         // every node in the flat stream must appear after its parent
-        let mut parent_index: std::collections::HashMap<u32, usize> = std::collections::HashMap::new();
+        let mut parent_index: std::collections::HashMap<u32, usize> =
+            std::collections::HashMap::new();
         let mut order = 0usize;
         for c in &chunks {
             for (i, n) in c.nodes.iter().enumerate() {
@@ -224,7 +236,8 @@ mod tests {
                     assert!(
                         parent_pos < order,
                         "parent of '{}' appears after child (index {})",
-                        n.name, arena_index
+                        n.name,
+                        arena_index
                     );
                 }
                 parent_index.insert(arena_index, order);

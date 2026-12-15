@@ -18,7 +18,8 @@
         "height": 780,
         "minWidth": 900,
         "minHeight": 500,
-        "maximized": true
+        "maximized": true,
+        "backgroundColor": "#0d1117"
       }
     ],
     "security": {
@@ -36,9 +37,6 @@
       "icons/icon.png",
       "icons/icon.icns",
       "icons/icon.ico"
-    ],
-    "resources": [
-      "../frontend/**/*"
     ],
     "macOS": {
       "minimumSystemVersion": "12.0"

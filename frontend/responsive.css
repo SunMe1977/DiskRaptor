@@ -1,0 +1,227 @@
+/* responsive.css — extracted from style.css (contiguous slice, load order preserved in index.html). */
+/* ═══════════════════════════════════════════════════════════
+   RESPONSIVE — Medium Screens (1024px and below)
+   ═══════════════════════════════════════════════════════════ */
+@media (max-width: 1120px) {
+  .toolbar-center #scan-path {
+    width: 200px;
+    font-size: 12px;
+    padding: 6px 10px;
+  }
+}
+@media (max-width: 1024px) {
+  #detail-panel {
+    width: 300px;
+    min-width: 200px;
+  }
+  #selection-content .sel-action {
+    font-size: 10px;
+    padding: 2px 3px;
+    min-width: 20px;
+  }
+  #selection-content > div[style] {
+    gap: 2px !important;
+  }
+  .toolbar-center #scan-path {
+    width: 140px;
+    font-size: 11px;
+    padding: 4px 8px;
+  }
+  .toolbar-center button {
+    font-size: 11px;
+    padding: 4px 8px;
+  }
+  .toolbar-left .logo {
+    font-size: 14px;
+  }
+  .toolbar-right button.icon-btn {
+    width: 28px;
+    height: 28px;
+    font-size: 14px;
+  }
+  .toolbar-right .btn-label {
+    display: none;
+  }
+  .about-card {
+    min-width: 280px;
+    max-width: 85vw;
+  }
+  .about-logo {
+    width: 120px;
+    height: 120px;
+  }
+  .about-content {
+    padding: 20px 20px 20px;
+  }
+  .about-card h2 {
+    font-size: 20px;
+  }
+  #topfiles-container {
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+  }
+  #topfiles-table tbody td:nth-child(2) {
+    max-width: 120px;
+  }
+  #topfiles-table tbody td {
+    padding: 6px 8px;
+    font-size: 11px;
+  }
+  #topfiles-table thead th {
+    padding: 8px 8px;
+    font-size: 9px;
+  }
+}
+
+/* ═══════════════════════════════════════════════════════════
+   RESPONSIVE — Small Screens (macBooks, < 900px)
+   ═══════════════════════════════════════════════════════════ */
+@media (max-width: 900px) {
+  #toolbar {
+    flex-wrap: wrap;
+    gap: 4px;
+    padding: 4px 6px;
+    height: auto;
+    min-height: 44px;
+  }
+  .toolbar-left .logo {
+    font-size: 14px;
+  }
+  .toolbar-left .logo .logo-icon {
+    font-size: 18px;
+  }
+  .toolbar-center {
+    flex: 1 1 100%;
+    gap: 4px;
+  }
+  .toolbar-center #scan-path {
+    min-width: 60px;
+    font-size: 12px;
+    padding: 4px 8px;
+  }
+  .toolbar-center button {
+    font-size: 11px;
+    padding: 4px 8px;
+  }
+  .toolbar-right {
+    gap: 2px;
+  }
+  .toolbar-right button.icon-btn {
+    width: 28px;
+    height: 28px;
+    font-size: 14px;
+  }
+  .toolbar-right .btn-label {
+    display: none;
+  }
+  #main-layout {
+    flex-direction: column;
+  }
+  #left-column, #detail-panel {
+    max-width: 100%;
+    min-width: 0;
+    width: 100%;
+  }
+  #detail-panel {
+    flex: 0 1 40vh;
+    max-height: 40vh;
+    overflow-y: auto;
+  }
+  #left-column {
+    flex: 1 1 60vh;
+    min-height: 280px;
+  }
+  #type-filters {
+    overflow-x: auto;
+    max-width: 42vw;
+  }
+  .diagram-controls {
+    max-height: 42px;
+    overflow-y: auto;
+  }
+  .tree-header {
+    font-size: 10px;
+  }
+  .tree-row {
+    font-size: 11px;
+  }
+  .drive-trigger {
+    font-size: 11px;
+    padding: 4px 8px;
+  }
+  .progress-card {
+    min-width: 280px;
+    max-width: 95vw;
+    margin: 0 8px;
+  }
+  .progress-metrics {
+    gap: 2px;
+    margin: 8px 0 4px;
+    flex-wrap: wrap;
+    justify-content: center;
+  }
+  .progress-stat {
+    padding: 0 2px;
+  }
+  .progress-stat .stat-val {
+    font-size: 12px;
+    max-width: 80px;
+  }
+  .timer-stat .timer-val {
+    font-size: 13px;
+    padding: 1px 4px;
+  }
+  .eta-stat .eta-val {
+    font-size: 12px;
+  }
+  #progress-dir {
+    font-size: 11px;
+    padding: 0 12px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .speed-chart-wrap {
+    display: none;
+  }
+  .drive-menu {
+    min-width: 240px;
+    max-height: 300px;
+  }
+  .about-card {
+    min-width: 260px;
+    max-width: 90vw;
+  }
+  .about-logo {
+    width: 120px;
+    height: 120px;
+  }
+  .about-card h2 {
+    font-size: 20px;
+  }
+  #h-splitter {
+    display: none;
+  }
+}
+
+/* Progress card cancel button */
+.progress-actions {
+  text-align: center;
+  padding: 8px 0 16px;
+}
+.progress-btn {
+  background: var(--bg-tertiary);
+  border: 1px solid var(--border);
+  color: var(--text-secondary);
+  padding: 6px 20px;
+  border-radius: 8px;
+  font-size: 13px;
+  cursor: pointer;
+  transition: all 0.15s;
+}
+.progress-btn:hover {
+  background: var(--accent-red);
+  border-color: var(--accent-red);
+  color: #fff;
+}
+

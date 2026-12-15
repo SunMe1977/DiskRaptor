@@ -186,7 +186,10 @@ window.app.initFavorites = function (scanPath, btnFav) {
           }
         }
       });
-      document.addEventListener("click", function () {
+      document.addEventListener("click", function (e) {
+        // Clicks on the path input (focus opens the menu) and inside the
+        // menu itself must not immediately close it again via bubbling.
+        if (scanPath.contains(e.target) || favMenu.contains(e.target)) return;
         favMenu.classList.remove("active");
       });
       scanPath.addEventListener("input", function () {

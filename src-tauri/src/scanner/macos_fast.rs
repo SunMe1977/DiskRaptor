@@ -15,11 +15,11 @@
 
 #![cfg(target_os = "macos")]
 
-use crate::scanner::tree::*;
 use crate::scanner::activity::{record_error, ScanActivity};
+use crate::scanner::tree::*;
 use crate::scanner::walker::{
-    FileTypeAccum, ScanConfig, ScanProgressCallback, ScanResult, ScanTermination, TopFilesAccum,
-    file_ext_lower, finish_scan, path_is_skipped,
+    file_ext_lower, finish_scan, path_is_skipped, FileTypeAccum, ScanConfig, ScanProgressCallback,
+    ScanResult, ScanTermination, TopFilesAccum,
 };
 use anyhow::Result;
 use parking_lot::Condvar;
@@ -122,7 +122,11 @@ fn parse_entries(buf: &[u8], count: i32, out: &mut Vec<MacEntry>) {
                 let p = name_pos as usize;
                 let len = namelen.min(group_end.saturating_sub(p));
                 let bytes = &buf[p..p + len];
-                name = Some(String::from_utf8_lossy(bytes).trim_end_matches('\0').to_string());
+                name = Some(
+                    String::from_utf8_lossy(bytes)
+                        .trim_end_matches('\0')
+                        .to_string(),
+                );
             }
             cur += 8;
         }
@@ -154,6 +158,7 @@ struct FdGuard(c_int);
 impl Drop for FdGuard {
     fn drop(&mut self) {
         unsafe {
+            // SAFETY: the guard owns the only fd, opened by `open` below; Drop runs exactly once.
             libc::close(self.0);
         }
     }
@@ -162,13 +167,21 @@ impl Drop for FdGuard {
 /// Enumerate `dir`, calling `f` for every entry (getattrlistbulk never returns
 /// "." or "..").
 /// Returns Err only for hard failures (open/read denied on the dir itself).
-fn read_dir<F: FnMut(MacEntry)>(dir: &str, activity: &Arc<ScanActivity>, stopped: impl Fn() -> bool, mut f: F) -> std::io::Result<()> {
-    if stopped() { return Ok(()); }
+fn read_dir<F: FnMut(MacEntry)>(
+    dir: &str,
+    activity: &Arc<ScanActivity>,
+    stopped: impl Fn() -> bool,
+    mut f: F,
+) -> std::io::Result<()> {
+    if stopped() {
+        return Ok(());
+    }
     let operation = activity.operation(dir, "open (directory)");
     let c_path = match CString::new(Path::new(dir).as_os_str().as_bytes()) {
         Ok(c) => c,
         Err(_) => return Ok(()), // interior NUL cannot exist in real paths
     };
+    // SAFETY: `c_path` is a NUL-terminated CString owned by this scope; O_RDONLY|O_DIRECTORY open cannot fail unsafely (-1 handled).
     let dirfd = unsafe {
         libc::open(
             c_path.as_ptr(),
@@ -196,9 +209,12 @@ fn read_dir<F: FnMut(MacEntry)>(dir: &str, activity: &Arc<ScanActivity>, stopped
     let mut buf = [0u8; ATTR_BUF_SIZE];
     let mut entries: Vec<MacEntry> = Vec::with_capacity(256);
     loop {
-        if stopped() { break; }
+        if stopped() {
+            break;
+        }
         entries.clear();
         operation.set("getattrlistbulk (enumerating directory)");
+        // SAFETY: `dirfd` is a live directory fd owned by FdGuard; the attribute buffer is sized for `entries` written by the call.
         let n = unsafe {
             libc::getattrlistbulk(
                 dirfd,
@@ -220,7 +236,9 @@ fn read_dir<F: FnMut(MacEntry)>(dir: &str, activity: &Arc<ScanActivity>, stopped
         parse_entries(&buf, n, &mut entries);
         operation.set("Processing directory entries (may query symlink metadata)");
         for e in entries.drain(..) {
-            if stopped() { return Ok(()); }
+            if stopped() {
+                return Ok(());
+            }
             f(e);
             activity.progress();
         }
@@ -239,8 +257,8 @@ pub fn scan(
     progress: Arc<ScanProgressCallback>,
     root_path: &str,
 ) -> Result<ScanResult> {
-    use std::collections::VecDeque;
     use parking_lot::Mutex;
+    use std::collections::VecDeque;
 
     let start = Instant::now();
     let skip_dirs = Arc::new(config.skip_dirs.clone());
@@ -257,7 +275,9 @@ pub fn scan(
 
     let progress_arc = progress.clone();
 
-    let arena = Arc::new(Mutex::new(TreeNodeArena::with_estimated_capacity(root_path)));
+    let arena = Arc::new(Mutex::new(TreeNodeArena::with_estimated_capacity(
+        root_path,
+    )));
     let root_idx = alloc_root(&mut arena.lock(), root_path);
     let ptix: Arc<Mutex<HashMap<String, u32>>> = Arc::new(Mutex::new(HashMap::new()));
     ptix.lock().insert(root_path.to_string(), root_idx);
@@ -271,8 +291,7 @@ pub fn scan(
     let files_found = Arc::new(AtomicU64::new(0));
     let dirs_found = Arc::new(AtomicU64::new(0));
     let bytes_found = Arc::new(AtomicU64::new(0));
-    let termination: Arc<Mutex<ScanTermination>> =
-        Arc::new(Mutex::new(ScanTermination::Completed));
+    let termination: Arc<Mutex<ScanTermination>> = Arc::new(Mutex::new(ScanTermination::Completed));
     let stop_flag = Arc::new(AtomicBool::new(false));
 
     // Shared work queue. Initially the root directory. `inflight` counts
@@ -284,7 +303,10 @@ pub fn scan(
     let inflight = Arc::new(AtomicUsize::new(0));
     queue.lock().push_back((root_path.to_string(), root_idx));
 
-    let workers = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(4).clamp(1, 8);
+    let workers = std::thread::available_parallelism()
+        .map(|n| n.get())
+        .unwrap_or(4)
+        .clamp(1, 8);
     let progress_start = Instant::now();
     let mut handles = Vec::new();
     for _ in 0..workers {
@@ -338,7 +360,10 @@ pub fn scan(
                 // Decrement + wake waiters on every exit from this iteration
                 // (including `continue` and early `return`), so a drained queue
                 // can only be observed once this worker has published children.
-                let _inflight = InflightGuard { inflight: inflight.clone(), cv: cv.clone() };
+                let _inflight = InflightGuard {
+                    inflight: inflight.clone(),
+                    cv: cv.clone(),
+                };
 
                 if cancel.as_ref().is_some_and(|cf| cf.load(Ordering::Relaxed)) {
                     *termination.lock() = ScanTermination::Cancelled;
@@ -366,76 +391,81 @@ pub fn scan(
                 let mut new_dirs: Vec<(String, u32)> = Vec::new();
                 let mut local_files = 0u64;
                 let mut local_bytes = 0u64;
-                let mut local_entries: Vec<(String, bool, u64, u64)> =
-                    Vec::new(); // name, is_dir, size, mtime
+                let mut local_entries: Vec<(String, bool, u64, u64)> = Vec::new(); // name, is_dir, size, mtime
 
-                let read_res = read_dir(&dir_path, &activity, || {
-                    stop_flag.load(Ordering::Relaxed)
-                        || cancel.as_ref().is_some_and(|cf| cf.load(Ordering::Relaxed))
-                }, |e| {
-                    live_count += 1;
-                    if live_count.is_multiple_of(100) {
-                        push_live(&live_entries, &e.name, live_cap);
-                    }
-                    match e.objtype {
-                        VDIR => {
-                            local_entries.push((e.name.clone(), true, 0, e.mtime));
+                let read_res = read_dir(
+                    &dir_path,
+                    &activity,
+                    || {
+                        stop_flag.load(Ordering::Relaxed)
+                            || cancel.as_ref().is_some_and(|cf| cf.load(Ordering::Relaxed))
+                    },
+                    |e| {
+                        live_count += 1;
+                        if live_count.is_multiple_of(100) {
+                            push_live(&live_entries, &e.name, live_cap);
                         }
-                        VLNK => {
-                            // getattrlistbulk reports the link itself, not the
-                            // target. jwalk reports the link's own size/mtime
-                            // (lstat semantics), and only resolves the target
-                            // to decide whether to descend when following
-                            // symlinked directories is enabled.
-                            let full = format!("{}/{}", dir_path, e.name);
-                            let meta = std::fs::symlink_metadata(&full);
-                            activity.progress();
-                            match meta {
-                                Ok(meta) => {
-                                    let mut is_dir = false;
-                                    if follow_symlinks {
-                                        let target = std::fs::metadata(&full);
-                                        activity.progress();
-                                        is_dir = target
-                                            .map(|m| m.is_dir())
-                                            .unwrap_or(false);
+                        match e.objtype {
+                            VDIR => {
+                                local_entries.push((e.name.clone(), true, 0, e.mtime));
+                            }
+                            VLNK => {
+                                // getattrlistbulk reports the link itself, not the
+                                // target. jwalk reports the link's own size/mtime
+                                // (lstat semantics), and only resolves the target
+                                // to decide whether to descend when following
+                                // symlinked directories is enabled.
+                                let full = format!("{}/{}", dir_path, e.name);
+                                let meta = std::fs::symlink_metadata(&full);
+                                activity.progress();
+                                match meta {
+                                    Ok(meta) => {
+                                        let mut is_dir = false;
+                                        if follow_symlinks {
+                                            let target = std::fs::metadata(&full);
+                                            activity.progress();
+                                            is_dir = target.map(|m| m.is_dir()).unwrap_or(false);
+                                        }
+                                        if is_dir {
+                                            local_entries.push((e.name.clone(), true, 0, e.mtime));
+                                        } else {
+                                            let sz = meta.len();
+                                            let mt = meta
+                                                .modified()
+                                                .ok()
+                                                .and_then(|t| {
+                                                    t.duration_since(std::time::UNIX_EPOCH).ok()
+                                                })
+                                                .map(|d| d.as_secs())
+                                                .unwrap_or(e.mtime);
+                                            local_bytes += sz;
+                                            local_files += 1;
+                                            local_entries.push((e.name.clone(), false, sz, mt));
+                                        }
                                     }
-                                    if is_dir {
-                                        local_entries.push((e.name.clone(), true, 0, e.mtime));
-                                    } else {
-                                        let sz = meta.len();
-                                        let mt = meta
-                                            .modified()
-                                            .ok()
-                                            .and_then(|t| {
-                                                t.duration_since(std::time::UNIX_EPOCH).ok()
-                                            })
-                                            .map(|d| d.as_secs())
-                                            .unwrap_or(e.mtime);
-                                        local_bytes += sz;
-                                        local_files += 1;
-                                        local_entries.push((e.name.clone(), false, sz, mt));
+                                    Err(_) => {
+                                        // Dangling link: counted as an empty file.
+                                        local_entries.push((e.name.clone(), false, 0, e.mtime));
                                     }
-                                }
-                                Err(_) => {
-                                    // Dangling link: counted as an empty file.
-                                    local_entries.push((e.name.clone(), false, 0, e.mtime));
                                 }
                             }
+                            _ => {
+                                // VREG (regular files) plus devices, sockets,
+                                // fifos and unknown types: count as files with
+                                // their reported size.
+                                local_bytes += e.size;
+                                local_files += 1;
+                                local_entries.push((e.name.clone(), false, e.size, e.mtime));
+                            }
                         }
-                        _ => {
-                            // VREG (regular files) plus devices, sockets,
-                            // fifos and unknown types: count as files with
-                            // their reported size.
-                            local_bytes += e.size;
-                            local_files += 1;
-                            local_entries.push((e.name.clone(), false, e.size, e.mtime));
-                        }
-                    }
-                });
+                    },
+                );
 
                 if let Err(err) = read_res {
-                    record_error(&errors, format!("open/getattrlistbulk: directory {:?}: {}", dir_path, err));
+                    record_error(
+                        &errors,
+                        format!("open/getattrlistbulk: directory {:?}: {}", dir_path, err),
+                    );
                 }
 
                 // Insert all entries of this directory with a single arena lock.
@@ -525,8 +555,17 @@ pub fn scan(
         .map_err(|_| anyhow::anyhow!("arena Arc leaked"))?
         .into_inner();
     let term = *termination.lock();
-    let finish_progress: ScanProgressCallback = Box::new(move |f, d, b, p| progress_arc(f, d, b, p));
-    finish_scan(start, arena, top_files, file_types, &finish_progress, term, &config.activity)
+    let finish_progress: ScanProgressCallback =
+        Box::new(move |f, d, b, p| progress_arc(f, d, b, p));
+    finish_scan(
+        start,
+        arena,
+        top_files,
+        file_types,
+        &finish_progress,
+        term,
+        &config.activity,
+    )
 }
 
 /// Releases a worker's claim on a popped directory. Dropped on every exit from

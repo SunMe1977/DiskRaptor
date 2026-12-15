@@ -276,13 +276,16 @@ class TreeView {
             if (rawKids && rawKids.length > 0) {
               for (let ri = 0; ri < rawKids.length; ri++) {
                 if (rawKids[ri].name === seg) {
-                  const newIdx = self.loader.allNodes.length;
-                  rawKids[ri]._arenaIndex = newIdx;
-                  self.loader.allNodes.push(rawKids[ri]);
-                  const existing = self.loader.parentMap.get(currentIdx) || [];
-                  existing.push(newIdx);
-                  self.loader.parentMap.set(currentIdx, existing);
-                  match = newIdx;
+                  // get_children returns each node's real arena_index; store it
+                  // at that stable identity so parentMap (keyed by real arena
+                  // indices) can resolve the next path segment. Appending a
+                  // surrogate index here used to break jumps into deep, not-yet-
+                  // loaded directories.
+                  const realIdx = rawKids[ri].arena_index;
+                  if (Number.isInteger(realIdx)) {
+                    self.loader.storeNode(rawKids[ri], realIdx);
+                    match = realIdx;
+                  }
                   break;
                 }
               }
@@ -963,7 +966,7 @@ const name = node.name || "?";
     const nodes = this.loader.allNodes;
     if (arenaIdx == null || !nodes[arenaIdx]) {
       bar.hidden = true;
-      bar.innerHTML = "";
+      bar.replaceChildren();
       return;
     }
     const self = this;
@@ -977,7 +980,7 @@ const name = node.name || "?";
     }
     if (chain.length === 0) {
       bar.hidden = true;
-      bar.innerHTML = "";
+      bar.replaceChildren();
       return;
     }
     bar.hidden = false;
@@ -1193,7 +1196,7 @@ let ok = 0;
     const isDir = node.node_type === "Directory" || node.node_type === 0;
     const isExpanded = this.expanded.has(arenaIdx);
 
-    el.innerHTML = "";
+    el.replaceChildren();
     el.className = "tree-row";
     el.dataset.index = arenaIdx;
     el.title = this._buildPathCached(arenaIdx) || "";

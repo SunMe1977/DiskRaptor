@@ -17,7 +17,11 @@ fn test_format_size_known_values() {
     ];
     for (bytes, expected) in cases {
         let result = format_size(bytes);
-        assert_eq!(result, expected, "format_size({}) should be {}", bytes, expected);
+        assert_eq!(
+            result, expected,
+            "format_size({}) should be {}",
+            bytes, expected
+        );
     }
 }
 
@@ -54,7 +58,9 @@ fn test_format_size_monotonic() {
 
 #[test]
 fn test_quick_hash_consistency() {
-    use diskraptor_scanner::scanner::duplicates::{hash_file_full, hash_file_head, HEAD_HASH_BYTES};
+    use diskraptor_scanner::scanner::duplicates::{
+        hash_file_full, hash_file_head, HEAD_HASH_BYTES,
+    };
     use std::io::Write;
     let dir = std::env::temp_dir().join(format!("diskraptor_hash_test_{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
@@ -72,7 +78,10 @@ fn test_quick_hash_consistency() {
     // Full stream hash must agree with the head hash for a tiny file.
     let (fsize, full, changed) = hash_file_full(&path);
     assert_eq!(fsize, read);
-    assert!(!changed, "unchanged file must not report changed_during_scan");
+    assert!(
+        !changed,
+        "unchanged file must not report changed_during_scan"
+    );
     assert_eq!(full, head, "head and full hash must agree for a small file");
 
     // Identical content → identical hash; different content → different hash.
@@ -82,7 +91,10 @@ fn test_quick_hash_consistency() {
     assert_eq!(full, copy_full, "identical files must hash identically");
     std::fs::write(&copy, b"Hello, DiskRaptor?").unwrap();
     let (_, changed_full, _) = hash_file_full(&copy);
-    assert_ne!(full, changed_full, "different content must hash differently");
+    assert_ne!(
+        full, changed_full,
+        "different content must hash differently"
+    );
 
     let _ = std::fs::remove_dir_all(&dir);
 }

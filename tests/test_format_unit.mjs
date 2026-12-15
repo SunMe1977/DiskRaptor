@@ -85,4 +85,24 @@ obj.record.flush();
 assert.deepEqual(calls, [["ctx", 3], ["ctx", 5]], "flush with nothing pending is a no-op");
 passed++;
 
+// --- window.DR safe-DOM helpers ---
+eq(window.DR.esc("<b>"), "&lt;b&gt;", "DR.esc delegates to escHtml");
+{
+  let cleared = 0;
+  const fake = {
+    textContent: "x",
+    replaceChildren() { cleared++; this.textContent = ""; },
+  };
+  window.DR.clear(fake);
+  eq(cleared, 1, "DR.clear calls replaceChildren");
+  window.DR.clear(null); // must not throw
+  passed++;
+  window.DR.text(fake, "<script>");
+  eq(fake.textContent, "<script>", "DR.text sets textContent verbatim");
+  window.DR.text(fake, null);
+  eq(fake.textContent, "", "DR.text null clears");
+  window.DR.text(null, "ignored"); // must not throw
+  passed++;
+}
+
 console.log(`test_format_unit: ${passed} checks passed`);

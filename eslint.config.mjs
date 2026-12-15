@@ -1,19 +1,18 @@
 import js from "@eslint/js";
 import globals from "globals";
 
-// Rules that fire a lot on this legacy JS codebase without indicating real
-// bugs (empty catch stubs, classes that redeclare the ambient cross-file
-// globals, stylistic dead-assignment checks). Reported as warnings so they are
-// visible but do not block CI; the genuinely bug-catching rules stay errors.
-const NOISY_WARN_RULES = {
-  "no-empty": "warn",
-  "no-useless-assignment": "warn",
-  "no-case-declarations": "warn",
-  "no-prototype-builtins": "warn",
-  "no-redeclare": "warn",
-  "no-useless-escape": "warn",
-  "no-constant-condition": "warn",
-  "no-unused-vars": ["warn", { args: "none", caughtErrors: "none", vars: "local" }],
+// Formerly warning-only rules, promoted to errors once the codebase reached
+// zero messages: regressions (empty catches hiding failures, undefined
+// cross-file globals, dead assignments) now fail CI instead of scrolling past.
+const STRICT_RULES = {
+  "no-empty": "error",
+  "no-useless-assignment": "error",
+  "no-case-declarations": "error",
+  "no-prototype-builtins": "error",
+  "no-redeclare": "error",
+  "no-useless-escape": "error",
+  "no-constant-condition": "error",
+  "no-unused-vars": ["error", { args: "none", caughtErrors: "none", vars: "local" }],
   "no-console": "off",
 };
 
@@ -56,8 +55,8 @@ export default [
     },
     rules: {
       ...js.configs.recommended.rules,
-      ...NOISY_WARN_RULES,
-      "no-undef": "warn",
+      ...STRICT_RULES,
+      "no-undef": "error",
     },
   },
   {
@@ -71,8 +70,8 @@ export default [
     },
     rules: {
       ...js.configs.recommended.rules,
-      ...NOISY_WARN_RULES,
-      "no-undef": "warn",
+      ...STRICT_RULES,
+      "no-undef": "error",
     },
   },
   {
@@ -86,8 +85,8 @@ export default [
     },
     rules: {
       ...js.configs.recommended.rules,
-      ...NOISY_WARN_RULES,
-      "no-undef": "warn",
+      ...STRICT_RULES,
+      "no-undef": "error",
     },
   },
 ];

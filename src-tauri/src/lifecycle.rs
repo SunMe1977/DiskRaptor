@@ -38,7 +38,8 @@ pub fn is_second_instance() -> bool {
     use windows::Win32::Foundation::{GetLastError, ERROR_ALREADY_EXISTS};
     use windows::Win32::System::Threading::CreateMutexW;
     unsafe {
-        let handle = CreateMutexW(std::ptr::null(), true, w!("Local\\DiskRaptor-SingleInstance"));
+        // SAFETY: null security attributes are valid; the wide name literal is static and NUL-terminated.
+        let handle = CreateMutexW(None, true, w!("Local\\DiskRaptor-SingleInstance"));
         let already_running = GetLastError().0 == ERROR_ALREADY_EXISTS.0;
         let _ = handle;
         already_running
@@ -53,10 +54,12 @@ pub fn is_second_instance() -> bool {
 /// Focus existing instance and exit (Windows).
 #[cfg(target_os = "windows")]
 pub fn focus_existing_and_exit() -> ! {
-    use windows::Win32::Foundation::{BOOL, HWND, LPARAM};
+    use windows::core::BOOL;
+    use windows::Win32::Foundation::{HWND, LPARAM};
     use windows::Win32::UI::WindowsAndMessaging::{
         EnumWindows, GetWindowTextW, SetForegroundWindow, ShowWindow, SW_RESTORE,
     };
+    // SAFETY (callback contract): EnumWindows invokes this synchronously while the caller's `found` stack slot (see below) is alive; the callback only writes through `lparam` during that call.
     unsafe extern "system" fn enum_cb(hwnd: HWND, lparam: LPARAM) -> BOOL {
         let target = lparam.0 as *mut HWND;
         let mut buf = [0u16; 256];
@@ -72,8 +75,12 @@ pub fn focus_existing_and_exit() -> ! {
     }
     unsafe {
         let mut found: HWND = HWND::default();
-        let _ = EnumWindows(Some(enum_cb), LPARAM(&mut found as *mut HWND as isize));
-        if found.0 != 0 {
+        // SAFETY: `found` lives on this stack frame for the whole synchronous EnumWindows call; enum_cb writes a valid HWND into it.
+        let _ = EnumWindows(
+            Some(enum_cb),
+            LPARAM(std::ptr::addr_of_mut!(found) as isize),
+        );
+        if !found.0.is_null() {
             let _ = ShowWindow(found, SW_RESTORE);
             let _ = SetForegroundWindow(found);
         }
@@ -95,7 +102,8 @@ pub fn setup_autostart(_app: &AppHandle) {}
 #[cfg(feature = "test-server")]
 pub fn setup_test_server(app: &AppHandle) {
     let port: u16 = test_server_env_var("DISKRAPTOR_CDP_PORT")
-        .and_then(|s| s.parse().ok()).unwrap_or(0);
+        .and_then(|s| s.parse().ok())
+        .unwrap_or(0);
     if port > 0 {
         let no_inject = test_server_env_is_set("DISKRAPTOR_NO_INJECT");
         if let Some(w) = app.get_webview_window("main") {
@@ -113,12 +121,14 @@ if(wc)wc.onclick=function(){document.getElementById('welcome-placeholder').class
         }
 
         let handle = app.app_handle().clone();
-        std::thread::spawn(move || {
-            match tokio::runtime::Runtime::new() {
-                Ok(rt) => rt.block_on(crate::test_server::cdp_server(port, handle)),
-                Err(e) => tracing::error!("CDP test server: cannot start tokio runtime: {e}"),
-            }
-        });
+        let _ =
+            crate::proc::spawn_guarded(
+                "cdp-test-server",
+                move || match tokio::runtime::Runtime::new() {
+                    Ok(rt) => rt.block_on(crate::test_server::cdp_server(port, handle)),
+                    Err(e) => tracing::error!("CDP test server: cannot start tokio runtime: {e}"),
+                },
+            );
         info!("CDP test server started on port {}", port);
     }
 }
@@ -131,7 +141,7 @@ pub fn setup_cli_handlers(app: &AppHandle) {
             if let Some(win) = app.get_webview_window("main") {
                 let id = id.clone();
                 let w = win.clone();
-                std::thread::spawn(move || {
+                let _ = crate::proc::spawn_guarded("smart-autoscan", move || {
                     std::thread::sleep(std::time::Duration::from_millis(1500));
                     let js = format!(
                         "window.__smartAutoScan && window.__smartAutoScan({:?});",
@@ -164,12 +174,9 @@ pub fn setup_cli_handlers(app: &AppHandle) {
         if let Some(path) = path_arg {
             if let Some(win) = app.get_webview_window("main") {
                 let w = win.clone();
-                std::thread::spawn(move || {
+                let _ = crate::proc::spawn_guarded("cli-scan-path", move || {
                     std::thread::sleep(std::time::Duration::from_millis(1500));
-                    let js = format!(
-                        "window.__scanPathArg && window.__scanPathArg({:?});",
-                        path
-                    );
+                    let js = format!("window.__scanPathArg && window.__scanPathArg({:?});", path);
                     let _ = w.eval(&js);
                 });
             }
@@ -179,32 +186,47 @@ pub fn setup_cli_handlers(app: &AppHandle) {
 
 pub fn setup_low_disk_monitor(app: &AppHandle) {
     let handle = app.clone();
-    std::thread::spawn(move || loop {
-        std::thread::sleep(std::time::Duration::from_secs(
-            if test_server_env_is_set("DISKRAPTOR_CDP_PORT") { 3600 } else { 10 },
-        ));
-        let Ok(disks) = sysinfo::Disks::new_with_refreshed_list() else {
-            continue;
-        };
-        let low: Vec<String> = disks
-            .iter()
-            .filter_map(|d| {
-                let total = d.total_space();
-                let free = d.available_space();
-                if total == 0 { return None; }
-                let pct = (free as f64 / total as f64) * 100.0;
-                if pct < 10.0 {
-                    let mount = d.mount_point().to_string_lossy().to_string();
-                    Some(format!("{} ({:.1}% free)", mount, pct))
+    let _ = crate::proc::spawn_guarded("low-disk-monitor", move || {
+        // Enumerate the mount list once and refresh only the figures after
+        // that; rebuilding the full list every check re-reads every mount table.
+        let mut disks_opt = sysinfo::Disks::new_with_refreshed_list().ok();
+        loop {
+            std::thread::sleep(std::time::Duration::from_secs(
+                if test_server_env_is_set("DISKRAPTOR_CDP_PORT") {
+                    3600
                 } else {
-                    None
-                }
-            })
-            .collect();
-        if !low.is_empty() {
-            let _ = handle.emit("low-disk-space", low.join(", "));
+                    10
+                },
+            ));
+            if disks_opt.is_none() {
+                disks_opt = sysinfo::Disks::new_with_refreshed_list().ok();
+            }
+            let Some(disks) = disks_opt.as_mut() else {
+                continue;
+            };
+            disks.refresh(false);
+            let low: Vec<String> = disks
+                .iter()
+                .filter_map(|d| {
+                    let total = d.total_space();
+                    let free = d.available_space();
+                    if total == 0 {
+                        return None;
+                    }
+                    let pct = (free as f64 / total as f64) * 100.0;
+                    if pct < 10.0 {
+                        let mount = d.mount_point().to_string_lossy().to_string();
+                        Some(format!("{} ({:.1}% free)", mount, pct))
+                    } else {
+                        None
+                    }
+                })
+                .collect();
+            if !low.is_empty() {
+                let _ = handle.emit("low-disk-space", low.join(", "));
+            }
+            std::thread::sleep(std::time::Duration::from_secs(30 * 60));
         }
-        std::thread::sleep(std::time::Duration::from_secs(30 * 60));
     });
     info!("Low disk space monitor started");
 }

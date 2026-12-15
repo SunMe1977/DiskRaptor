@@ -37,7 +37,7 @@ window.app.initDrives = function (scanPath, btnScan) {
         html += '<span style="font-size:14px;">\uD83D\uDCBD</span>';
         html +=
           '<span style="flex:1;font-size:12px;color:var(--text-primary);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">' +
-          (window.escHtml ? window.escHtml(v.name || v.path || "Drive") : (v.name || v.path || "Drive")) +
+          window.escHtml(v.name || v.path || "Drive") +
           "</span>";
         html +=
           '<div style="width:80px;height:6px;background:var(--bg-secondary);border-radius:3px;overflow:hidden;"><div style="width:' +
@@ -185,9 +185,9 @@ window.app.initDrives = function (scanPath, btnScan) {
           const isActive = isWin
             ? curPath.toUpperCase().startsWith(label.toUpperCase())
             : curPath === path || curPath.startsWith(path + "/");
-          const escPath = window.escHtml ? window.escHtml(path) : path;
-          const escLabel = window.escHtml ? window.escHtml(label) : label;
-          const escName = window.escHtml ? window.escHtml(name) : name;
+          const escPath = window.escHtml(path);
+          const escLabel = window.escHtml(label);
+          const escName = window.escHtml(name);
           html +=
             '<div class="drive-item' +
             (isActive ? " active" : "") +

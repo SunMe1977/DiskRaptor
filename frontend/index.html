@@ -10,9 +10,24 @@
         
         <title>DiskRaptor</title>
         <link rel="icon" type="image/x-icon" href="icons/icon.ico" />
-        <link rel="stylesheet" href="style.css" />
+            <link rel="stylesheet" href="style.css" />
+    <link rel="stylesheet" href="tree.css" />
+    <link rel="stylesheet" href="diagram.css" />
+    <link rel="stylesheet" href="topfiles.css" />
+    <link rel="stylesheet" href="overlays.css" />
+    <link rel="stylesheet" href="theme.css" />
+    <link rel="stylesheet" href="utilities.css" />
+    <link rel="stylesheet" href="responsive.css" />
+    <link rel="stylesheet" href="polish.css" />
+    <link rel="stylesheet" href="toast.css" />
+    <link rel="stylesheet" href="apfs.css" />
+    <link rel="stylesheet" href="motion.css" />
     </head>
     <body>
+        <div id="boot-overlay" style="position:fixed;inset:0;z-index:100000;background:#0d1117;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;transition:opacity 0.35s ease;">
+            <div class="spinner" style="margin:0;"></div>
+            <div style="font-size:14px;color:#8b949e;font-family:system-ui,-apple-system,'Segoe UI',sans-serif;">DiskRaptor</div>
+        </div>
         <header id="toolbar">
             <div class="toolbar-left">
                 <h1 class="logo">
@@ -676,11 +691,13 @@
         <script defer src="app-modules/drives.js"></script>
         <script defer src="app-modules/scan.js"></script>
         <script defer src="app-modules/tools.js"></script>
+    <script defer src="app-modules/tools-dialogs.js"></script>
         <script defer src="app-modules/export.js"></script>
         <script defer src="app-modules/settings.js"></script>
         <script defer src="app-modules/apfs.js"></script>
         <script defer src="error-boundary.js"></script>
-        <script defer src="app.js"></script>
+        <script defer src="welcome.js"></script>
+    <script defer src="app.js"></script>
         <script defer src="jumpsearch.js"></script>
         <!-- Galaxy View scripts loaded on demand by app.js -->
 

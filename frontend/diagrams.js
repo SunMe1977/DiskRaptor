@@ -154,7 +154,7 @@ class DiagramRenderer {
     this.canvas.addEventListener("keydown", (e) => {
       if (e.key === "Enter" || e.key === " ") {
         e.preventDefault();
-        const r = this.canvas.getBoundingClientRect();
+        const r = this._canvasRect();
         this._onContextMenu({
           preventDefault: () => {},
           clientX: r.left + r.width / 2,
@@ -189,7 +189,7 @@ class DiagramRenderer {
       if (newZoom === oldZoom) return;
       // Content point under the cursor (container coords + scroll offset),
       // so the zoom anchors there in both layout modes.
-      const contRect = this.container.getBoundingClientRect();
+      const contRect = this._containerRect();
       const cx = e.clientX - contRect.left;
       const cy = e.clientY - contRect.top;
       const sl = this.container.scrollLeft || 0;
@@ -242,6 +242,17 @@ class DiagramRenderer {
     window.addEventListener(
       "resize",
       window.debounce(() => this._resize(), 100),
+    );
+    // Any scroll (container or page) moves the canvas/container rects.
+    this.container.addEventListener(
+      "scroll",
+      () => { this._rectCache = null; },
+      { passive: true },
+    );
+    window.addEventListener(
+      "scroll",
+      () => { this._rectCache = null; },
+      { passive: true, capture: true },
     );
     // Repaint when the app theme changes (light ⇄ dark) — canvas colors are
     // theme-aware, but the canvas is only redrawn when we tell it to.
@@ -297,7 +308,7 @@ class DiagramRenderer {
 
   _updateOverlays(cx, cy) {
     if (!this._specOverlay || !this._sweepOverlay) return;
-    const rect = this.container.getBoundingClientRect();
+    const rect = this._containerRect();
     const rx = cx - rect.left;
     const ry = cy - rect.top;
 
@@ -560,9 +571,29 @@ class DiagramRenderer {
     return window.canvasShadowBlur ? window.canvasShadowBlur(px) : px;
   }
 
+  // Cached layout rects: getBoundingClientRect forces layout, and the
+  // mousemove/wheel handlers used to call it on every event. The cache is
+  // dropped on resize (here) and on any scroll (see constructor).
+  _canvasRect() {
+    if (!this._rectCache || !this._rectCache.canvas) {
+      this._rectCache = this._rectCache || {};
+      this._rectCache.canvas = this.canvas.getBoundingClientRect();
+    }
+    return this._rectCache.canvas;
+  }
+
+  _containerRect() {
+    if (!this._rectCache || !this._rectCache.container) {
+      this._rectCache = this._rectCache || {};
+      this._rectCache.container = this.container.getBoundingClientRect();
+    }
+    return this._rectCache.container;
+  }
+
   _resize() {
     if (!this.canvas || !this.container) return;
-    const rect = this.container.getBoundingClientRect();
+    this._rectCache = null;
+    const rect = this._containerRect();
     this._baseW = rect.width;
     this._baseH = rect.height;
     if (!this._userZoom) {
@@ -1153,7 +1184,7 @@ class DiagramRenderer {
   }
 
   _onMouseMove(e) {
-    const rect = this.canvas.getBoundingClientRect();
+    const rect = this._canvasRect();
     this._cursorX = e.clientX;
     this._cursorY = e.clientY;
     this._updateOverlays(e.clientX, e.clientY);
@@ -1193,7 +1224,7 @@ class DiagramRenderer {
   _onClick(e) {
     // A drag-pan gesture must not trigger click actions.
     if (this._dragged) return;
-    const rect = this.canvas.getBoundingClientRect();
+    const rect = this._canvasRect();
     const hit = this._hitTest(e.clientX - rect.left, e.clientY - rect.top);
     this.contextMenu.style.display = "none";
     if (hit) {
@@ -1235,7 +1266,7 @@ class DiagramRenderer {
 
   _onContextMenu(e) {
     e.preventDefault();
-    const rect = this.canvas.getBoundingClientRect();
+    const rect = this._canvasRect();
     const hit = this._hitTest(e.clientX - rect.left, e.clientY - rect.top);
     if (hit) {
       this._selectedIndex = hit.index;

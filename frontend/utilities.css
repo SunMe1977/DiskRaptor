@@ -1,0 +1,129 @@
+/* utilities.css — extracted from style.css (contiguous slice, load order preserved in index.html). */
+/* ═══════════════════════════════════════════════════════════════
+   COMMON UTILITY CLASSES
+   ═══════════════════════════════════════════════════════════════ */
+
+/* Overlay base - full-screen modal backdrop */
+.overlay-base {
+    position: fixed;
+    inset: 0;
+    z-index: 9999;
+    background: rgba(0, 0, 0, 0.5);
+    backdrop-filter: blur(4px);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+
+/* Soft entrance for modals built on .overlay-base / .dlg-overlay instead of
+   them popping in abruptly. The prefers-reduced-motion block at the bottom
+   neutralises these for users who asked for less motion. */
+.overlay-base {
+    animation: overlayFade 0.16s var(--ease);
+}
+.overlay-base .overlay-card,
+.dlg-overlay {
+    animation: overlayFade 0.16s var(--ease);
+}
+.dlg-card {
+    animation: overlayPop 0.22s cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+/* Corner-docked dialogs (e.g. scan timeout/permission retry) slide in from
+   the corner instead of scaling up over the center of the scan window. */
+.dlg-overlay.dlg-anchored .dlg-card {
+    animation: dlgSlideIn 0.18s var(--ease);
+    transform-origin: bottom right;
+}
+@keyframes dlgSlideIn {
+    from {
+        opacity: 0;
+        transform: translateX(16px);
+    }
+    to {
+        opacity: 1;
+        transform: none;
+    }
+}
+@keyframes overlayFade {
+    from { opacity: 0; }
+    to { opacity: 1; }
+}
+@keyframes overlayPop {
+    from {
+        opacity: 0;
+        transform: translateY(10px) scale(0.96);
+    }
+    to {
+        opacity: 1;
+        transform: none;
+    }
+}
+
+/* Dropdown menus (drive / tools / language / favorites) fade & drop in. */
+.drive-menu.active,
+#tools-menu.active,
+#lang-menu.active,
+.fav-dropdown.active {
+    animation: menuIn 0.14s var(--ease);
+    transform-origin: top;
+}
+@keyframes menuIn {
+    from {
+        opacity: 0;
+        transform: translateY(-4px) scale(0.98);
+    }
+    to {
+        opacity: 1;
+        transform: translateY(0) scale(1);
+    }
+}
+
+/* Overlay card - centered content card */
+.overlay-card {
+    background: var(--bg-secondary);
+    border: 1px solid var(--border);
+    border-radius: 16px;
+    padding: 28px 32px;
+    max-width: 380px;
+    width: 90%;
+    box-shadow: 0 16px 48px rgba(0, 0, 0, 0.4);
+}
+
+
+
+/* Common flex layouts */
+.flex-row { display: flex; flex-direction: row; }
+.flex-wrap { display: flex; flex-wrap: wrap; }
+
+/* Overlay list items */
+
+/* Close button for overlays */
+
+/* Modal action buttons */
+.btn-secondary {
+    padding: 6px 16px;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    background: var(--bg-tertiary);
+    color: var(--text-primary);
+    cursor: pointer;
+    font-size: 13px;
+}
+
+.btn-primary {
+    padding: 6px 16px;
+    border: none;
+    border-radius: 6px;
+    background: linear-gradient(135deg, #238636, #2ea043);
+    color: #fff;
+    cursor: pointer;
+    font-size: 13px;
+    font-weight: 600;
+}
+
+/* Cleanup panel items */
+
+
+
+
+

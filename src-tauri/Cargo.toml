@@ -42,7 +42,7 @@ required-features = ["ffi"]
 
 [[bench]]
 name = "scanner_bench"
-required-features = ["ffi"]
+harness = false
 
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
@@ -54,7 +54,9 @@ tauri-plugin-dialog = "2"
 tauri-plugin-log = "2"
 sys-locale = "0.3"
 serde = { version = "1", features = ["derive"] }
-serde_json = { version = ">=1.0.157", features = [] }
+serde_json = { version = "1.0.157", features = [] }
+# jwalk is the parallel hot path; walkdir is the correctness fallback used
+# when the fast scanners unwind (see scanner/walker.rs). Both stay.
 walkdir = "2"
 jwalk = "0.9"
 parking_lot = "0.13"
@@ -75,7 +77,9 @@ plist = "1"
 quick-xml = "0.42"
 open = "5"
 ureq = "3"
-tokio = { version = ">=1.53.3", features = ["full"] }
+# Only the features actually used (runtime in lifecycle.rs, net/io/sync/time
+# in the optional test-server) — not "full".
+tokio = { version = "1.53.3", features = ["rt-multi-thread", "net", "time", "sync", "io-util"] }
 tokio-tungstenite = { version = "0.30", optional = true }
 futures-util = { version = "0.3", optional = true }
 http = { version = "1", optional = true }
@@ -93,7 +97,7 @@ objc2-app-kit = "0.3"
 webkit2gtk = "2"
 
 [target.'cfg(windows)'.dependencies]
-windows = { version = "0.39", features = ["Win32_Storage_FileSystem", "Win32_Foundation", "Win32_Security", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging", "Win32_System_Registry", "Win32_Graphics_Gdi", "Win32_System_IO", "Win32_System_Com", "Win32_System_Threading", "Win32_System_ProcessStatus"] }
+windows = { version = "0.62", features = ["Win32_Storage_FileSystem", "Win32_Foundation", "Win32_Security", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging", "Win32_System_Registry", "Win32_Graphics_Gdi", "Win32_System_IO", "Win32_System_Com", "Win32_System_Threading", "Win32_System_ProcessStatus"] }
 winreg = "0.55"
 
 [dev-dependencies]

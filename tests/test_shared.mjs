@@ -181,6 +181,17 @@ export async function jsInvoke(cdp, expr) {
 
 export function getExtraEnv(port) {
   const env = { ...process.env, DISKraptor_CDP_PORT: String(port) };
+  // Isolate settings: tests must never read/write the developer's real
+  // profile (theme toggles, scan history, favorites previously leaked).
+  // Seed each run's temp settings file dismissed-welcome so tests start
+  // from the same state the real profile had accumulated.
+  if (!env.DISKRAPTOR_SETTINGS_PATH) {
+    const settingsPath = path.join(os.tmpdir(), `diskraptor-test-settings-${port}.json`);
+    try {
+      fs.writeFileSync(settingsPath, JSON.stringify({ welcome_dismissed: true, tips_dismissed: true }));
+    } catch { /* fall through: app treats a missing file as defaults */ }
+    env.DISKRAPTOR_SETTINGS_PATH = settingsPath;
+  }
   if (IS_LINUX) {
     env.LD_LIBRARY_PATH = `${DIST_DIR}/lib:${DIST_DIR}:${process.env.LD_LIBRARY_PATH || ""}`;
   }

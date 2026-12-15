@@ -120,6 +120,27 @@ for (const src of otherFiles) {
       console.error(String((e && e.message) || e));
       process.exit(1);
     }
+  } else if (ext === ".png" || ext === ".jpg" || ext === ".jpeg") {
+    // Lossless-ish re-encode via sharp (already a dependency); fall back to a
+    // verbatim copy if sharp is unavailable or the input is undecodable.
+    let optimized = false;
+    try {
+      const sharp = (await import("sharp")).default;
+      const input = sharp(src);
+      const pipeline =
+        ext === ".png"
+          ? input.png({ compressionLevel: 9, adaptiveFiltering: true })
+          : input.jpeg({ quality: 86, mozjpeg: true });
+      await pipeline.toFile(dest);
+      // Never ship a larger file than the source.
+      if (fs.statSync(dest).size >= fs.statSync(src).size) {
+        fs.copyFileSync(src, dest);
+      }
+      optimized = true;
+    } catch {
+      fs.copyFileSync(src, dest);
+    }
+    void optimized;
   } else {
     fs.copyFileSync(src, dest);
   }

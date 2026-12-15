@@ -387,7 +387,7 @@ _startRenderLoop() {
        this.lastFpsTime = this.lastTimestamp;
        this.frameCount = 0;
        this.active = true;
-       requestAnimationFrame((t) => this._renderFrame(t));
+       this._rafId = requestAnimationFrame((t) => this._renderFrame(t));
      }
 
      /** Load a built-in demo scene (no filesystem scan needed) */
@@ -428,7 +428,7 @@ _startRenderLoop() {
 
       // Skip frame if too slow (maintain at least 15 FPS)
       if (dt > 100) {
-        requestAnimationFrame((t) => this._renderFrame(t));
+        this._rafId = requestAnimationFrame((t) => this._renderFrame(t));
         return;
       }
 
@@ -462,7 +462,7 @@ _startRenderLoop() {
       this.pluginAPI.runHook("afterRender", this.fps, this.objects.filter(o => o.active).length);
 
       // Continue loop
-      requestAnimationFrame((t) => this._renderFrame(t));
+      this._rafId = requestAnimationFrame((t) => this._renderFrame(t));
     }
 
     _renderScene(timestamp, dt) {
@@ -1353,12 +1353,16 @@ _getVisibleObjects() {
       document.head.appendChild(style);
 
       menu.addEventListener("click", (e) => this._onContextMenuAction(e));
-      document.addEventListener("click", (e) => {
+      // Named handlers so dispose() can remove the document listeners
+      // (anonymous ones leaked one pair per GalaxyView instance).
+      this._ctxDocClick = (e) => {
         if (!menu.contains(e.target) && e.target !== this.canvas) this._hideContextMenu();
-      });
-      document.addEventListener("keydown", (e) => {
+      };
+      this._ctxDocKey = (e) => {
         if (e.key === "Escape") this._hideContextMenu();
-      });
+      };
+      document.addEventListener("click", this._ctxDocClick);
+      document.addEventListener("keydown", this._ctxDocKey);
     }
 
     // Translate menu labels on every open so they use the current locale even
@@ -1680,6 +1684,14 @@ case "delete": {
 
     dispose() {
       this.active = false;
+      if (this._rafId != null) {
+        cancelAnimationFrame(this._rafId);
+        this._rafId = null;
+      }
+      if (this._ctxDocClick) document.removeEventListener("click", this._ctxDocClick);
+      if (this._ctxDocKey) document.removeEventListener("keydown", this._ctxDocKey);
+      this._ctxDocClick = null;
+      this._ctxDocKey = null;
       this._clearFollow();
       if (this._resizeHandler) window.removeEventListener("resize", this._resizeHandler);
       if (this._followWheelHandler && this.canvas) this.canvas.removeEventListener("wheel", this._followWheelHandler);
@@ -1703,7 +1715,7 @@ case "delete": {
       this._contextMenu = null;
       this.objects = [];
       this._exploding = [];
-      this.container.innerHTML = "";
+      this.container.replaceChildren();
     }
   }
 
