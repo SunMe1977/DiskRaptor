@@ -93,8 +93,7 @@ objc2 = "0.6"
 objc2-foundation = "0.3"
 objc2-app-kit = "0.3"
 
-# FreeBSD also uses WebKitGTK for its webview (same as Linux).
-[target.'cfg(any(target_os = "linux", target_os = "freebsd"))'.dependencies]
+[target.'cfg(target_os = "linux")'.dependencies]
 webkit2gtk = "2"
 
 [target.'cfg(windows)'.dependencies]

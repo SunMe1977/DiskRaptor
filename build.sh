@@ -32,7 +32,6 @@ OS="$(uname -s)"
 case "$OS" in
   Darwin*)  PLATFORM="macos" ;;
   Linux*)   PLATFORM="linux" ;;
-  FreeBSD*) PLATFORM="freebsd" ;;
   CYGWIN*|MINGW*|MSYS*) PLATFORM="windows" ;;
   *)        echo "Unknown OS: $OS"; exit 1 ;;
 esac
@@ -274,11 +273,6 @@ case "$PLATFORM" in
   linux)
     echo "  Platform: Linux — ensure webkit2gtk is installed: sudo apt-get install libwebkit2gtk-4.1-dev"
     ;;
-  freebsd)
-    echo "  Platform: FreeBSD — ensure the webview (webkit2gtk) and GTK deps are installed:"
-    echo "    sudo pkg install webkit2-gtk4 gtk3 libayatana-appindicator librsvg2 pkgconf"
-    echo "    (webkit2-gtk4 is the WebKitGTK 4.1 webview browser Tauri uses on FreeBSD)"
-    ;;
   windows)
     echo "  Platform: Windows — ensure WebView2 runtime is available (built into Win 10+)"
     ;;
@@ -305,9 +299,9 @@ echo "  Building Tauri app ($([ -n "$TAURI_TARGET" ] && echo 'universal' || echo
 # so a stale app can never be launched by mistake.
 rm -rf src-tauri/target/release/bundle src-tauri/target/debug/bundle src-tauri/target/universal-apple-darwin/release/bundle 2>/dev/null || true
 cd src-tauri
-# `app` bundle only exists on macOS; on Linux/FreeBSD we only need the raw binary.
+# `app` bundle only exists on macOS; on Linux we only need the raw binary.
 TAURI_BUNDLES="app"
-{ [ "$PLATFORM" = "linux" ] || [ "$PLATFORM" = "freebsd" ]; } && TAURI_BUNDLES="--no-bundle"
+[ "$PLATFORM" = "linux" ] && TAURI_BUNDLES="--no-bundle"
 npx tauri build --bundles "$TAURI_BUNDLES" --ci $TAURI_TARGET 2>&1
 cd ..
 
@@ -655,40 +649,6 @@ DESKTOP
     echo ""
     echo "  Run: LD_LIBRARY_PATH=dist/lib ./dist/DiskRaptor"
     echo "  Or install: sudo dpkg -i dist/DiskRaptor-${VERSION}-linux-amd64.deb"
-    ;;
-
-  freebsd)
-    echo "  Bundling (FreeBSD)..."
-    mkdir -p dist/lib
-
-    # Binary: Tauri build is self-contained.
-    if [ ! -f src-tauri/target/release/diskraptor ]; then
-      echo "  ERROR: Tauri binary not found at src-tauri/target/release/diskraptor"
-      echo "  Tauri build may have failed. Check output above."
-      exit 1
-    fi
-    cp src-tauri/target/release/diskraptor dist/DiskRaptor
-
-    # Frontend + Images
-    cp -r frontend dist/
-    mkdir -p dist/images
-    cp -r images/* dist/images/ 2>/dev/null || true
-
-    # Rust scanner
-    if [ -f src-tauri/target/release/libdiskraptor_scanner.so ]; then
-      cp src-tauri/target/release/libdiskraptor_scanner.so dist/
-    fi
-
-    # Portable tarball (a proper .pkg would need a +MANIFEST via `pkg create`).
-    if command -v tar &>/dev/null; then
-      TARBALL="dist/DiskRaptor-${VERSION}-freebsd-amd64.tar.gz"
-      tar -C dist -czf "$TARBALL" DiskRaptor frontend images libdiskraptor_scanner.so 2>/dev/null || true
-      echo "  Tarball: $TARBALL"
-    fi
-
-    echo ""
-    echo "  Run: ./dist/DiskRaptor"
-    echo "  Webview required: sudo pkg install webkit2-gtk4"
     ;;
 
   windows)
