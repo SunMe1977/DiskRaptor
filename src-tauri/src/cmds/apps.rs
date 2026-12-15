@@ -43,7 +43,7 @@ use helpers::*;
 use linux::*;
 
 #[allow(unused_imports)]
-use macos::*;
+pub(crate) use macos::*;
 
 #[allow(unused_imports)]
 use uninstall::*;
