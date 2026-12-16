@@ -98,7 +98,7 @@
   },
   "dependencies": {
     "sharp": "^0.35.6",
-    "ws": "^8.22.0"
+    "ws": "^8.23.2"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
