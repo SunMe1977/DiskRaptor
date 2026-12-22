@@ -278,6 +278,10 @@ It's cross-platform, open source, handles 10M+ files smoothly, and adds duplicat
 MIT License -- see [LICENSE](LICENSE) for details.
 
 ---
+Private Note :
+Update links
+[Microsoft Store](https://partner.microsoft.com/de-de/dashboard/win32apps/e2799567-eecc-47a2-9173-cf4d48b6f3a3/overview?jid=a4c0049a-65c4-4748-b70d-d9956c4e8c7e)
+[Apple Store](https://appstoreconnect.apple.com/apps/6793462969/distribution/macos/version/inflight)
 
 <p align="center">
   <a href="https://www.diskraptor.com">www.diskraptor.com</a> &nbsp;·&nbsp;
