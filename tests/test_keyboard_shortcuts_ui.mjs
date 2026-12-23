@@ -20,7 +20,8 @@ runTest("DiskRaptor Keyboard Shortcuts Test", 9316, async (cdp, scanPath) => {
   await sleep(500);
 
   const overlayActive = await jsExpr(cdp, `document.getElementById('progress-overlay')?.classList.contains('active')`);
-  assert("Ctrl+Enter triggers scan", overlayActive === true || document.getElementById('btn-scan')?.disabled === true);
+  const scanBtnDisabled = await jsExpr(cdp, `document.getElementById('btn-scan')?.disabled === true`);
+  assert("Ctrl+Enter triggers scan", overlayActive === true || scanBtnDisabled === true);
 
   const { completed: scanCompleted } = await waitForScanComplete(cdp, 15000);
   assert("Second scan completes", scanCompleted === true);
