@@ -290,12 +290,8 @@ pub fn build_native_menu<R: tauri::Runtime>(
     tools_items.push(&empty_trash);
     tools_items.push(&tools_sep3);
     tools_items.push(&exit_app_item);
-    let tools_submenu = Submenu::with_items(
-        app,
-        tr(&s, "menu.tools", "Tools"),
-        true,
-        &tools_items,
-    )?;
+    let tools_submenu =
+        Submenu::with_items(app, tr(&s, "menu.tools", "Tools"), true, &tools_items)?;
 
     // Window menu: use the native macOS Window submenu id so the OS treats
     // it as the standard Window menu. The first item reopens the main
