@@ -27,6 +27,14 @@ window.app.initTools = function (refs) {
     const toolsMenu = document.getElementById("tools-menu");
     if (!btnTools || !toolsMenu) return;
 
+    // APFS snapshots & purgeable space is a macOS-only feature: hide the menu
+    // entry on Linux and Windows so it never appears there.
+    const isMac = /mac/i.test(navigator.platform || "") || /mac/i.test(navigator.userAgent || "");
+    if (!isMac) {
+      const apfsItem = toolsMenu.querySelector('.tools-item[data-action="apfs-snapshots"]');
+      if (apfsItem) apfsItem.style.display = "none";
+    }
+
     function resetAllState(message) {
       if (state.isScanning) {
         window.__TAURI__.invoke("cancel_scan", {}).catch(function () {});

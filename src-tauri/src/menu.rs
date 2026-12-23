@@ -215,6 +215,7 @@ pub fn build_native_menu<R: tauri::Runtime>(
         true,
         None::<&str>,
     )?;
+    #[cfg(target_os = "macos")]
     let apfs_snapshots = MenuItem::with_id(
         app,
         "apfs_snapshots",
@@ -264,30 +265,36 @@ pub fn build_native_menu<R: tauri::Runtime>(
         true,
         Some("CmdOrCtrl+Q"),
     )?;
+    let tools_sep1 = PredefinedMenuItem::separator(app)?;
+    let tools_sep2 = PredefinedMenuItem::separator(app)?;
+    let tools_sep3 = PredefinedMenuItem::separator(app)?;
+    let mut tools_items: Vec<&dyn IsMenuItem<R>> = vec![
+        &scan_dl,
+        &scan_trash,
+        &trash_recovery,
+        &find_files,
+        &empty_folders,
+        &cleanup_dl,
+        &smart_tools,
+        &browser_tools,
+    ];
+    // APFS snapshots & purgeable space is macOS-only; omit it elsewhere.
+    #[cfg(target_os = "macos")]
+    tools_items.push(&apfs_snapshots);
+    tools_items.push(&find_dupes);
+    tools_items.push(&tools_sep1);
+    tools_items.push(&export_html);
+    tools_items.push(&preferences);
+    tools_items.push(&clear_scan);
+    tools_items.push(&tools_sep2);
+    tools_items.push(&empty_trash);
+    tools_items.push(&tools_sep3);
+    tools_items.push(&exit_app_item);
     let tools_submenu = Submenu::with_items(
         app,
         tr(&s, "menu.tools", "Tools"),
         true,
-        &[
-            &scan_dl as &dyn IsMenuItem<R>,
-            &scan_trash,
-            &trash_recovery,
-            &find_files,
-            &empty_folders,
-            &cleanup_dl,
-            &smart_tools,
-            &browser_tools,
-            &apfs_snapshots,
-            &find_dupes,
-            &PredefinedMenuItem::separator(app)?,
-            &export_html,
-            &preferences,
-            &clear_scan,
-            &PredefinedMenuItem::separator(app)?,
-            &empty_trash,
-            &PredefinedMenuItem::separator(app)?,
-            &exit_app_item,
-        ],
+        &tools_items,
     )?;
 
     // Window menu: use the native macOS Window submenu id so the OS treats
