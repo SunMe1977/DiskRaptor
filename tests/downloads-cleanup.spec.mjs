@@ -176,7 +176,7 @@ async function main() {
     await cdp.send("Page.enable");
     await cdp.send("Runtime.enable");
     await cdp.send("Console.enable");
-    assert("CDP connected", true);
+    console.log("  CDP connected");
   } catch (e) {
     assert("CDP connected", false, e.message);
     killAll();
@@ -311,7 +311,7 @@ async function main() {
     const hasReclaimable = /reclaimable/.test(panelText);
     const itemCount = panelText.match(/(\d+)\s*items/)?.[1] || "?";
 
-    assert("Cleanup panel appeared", true);
+    console.log("  Cleanup panel appeared");
     assert("Panel shows item count", hasItems, `text="${panelText.slice(0,80)}"`);
     assert("Panel shows reclaimable total", hasReclaimable);
     console.log(`  Items found: ${itemCount}`);

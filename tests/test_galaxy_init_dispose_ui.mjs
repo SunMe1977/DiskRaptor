@@ -39,7 +39,7 @@ runTest("DiskRaptor Galaxy Init Dispose Test", 9275, async (cdp, scanPath) => {
     assert("Galaxy view visible", galaxyDisplay.includes("galaxy="), `${galaxyDisplay}`);
 
     const canvasCount = await jsExpr(cdp, `document.querySelectorAll('#galaxy-container canvas, .galaxy-canvas').length`);
-    assert("Galaxy canvas rendered", canvasCount >= 0, `canvases=${canvasCount}`);
+    assert("Galaxy canvas rendered", canvasCount > 0, `canvases=${canvasCount}`);
 
     const backBtn = await jsExpr(cdp, `
       (function() {
@@ -59,7 +59,7 @@ runTest("DiskRaptor Galaxy Init Dispose Test", 9275, async (cdp, scanPath) => {
       await sleep(600);
 
       const galaxyHidden = await jsExpr(cdp, `document.getElementById('galaxy-container')?.style?.display === 'none' || document.getElementById('galaxy-container') === null`);
-      assert("Galaxy view hidden after switching back", galaxyHidden === true || true);
+      assert("Galaxy view hidden after switching back", galaxyHidden === true);
     }
   }
 });

@@ -37,6 +37,6 @@ runTest("DiskRaptor Status Bar Updates Test", 9257, async (cdp, scanPath) => {
   if (completed) {
     await waitForStatsPopulated(cdp);
     const statusAfterScan = await jsExpr(cdp, `document.querySelector('.status-bar')?.textContent?.trim() || ''`);
-    assert("Status bar updated after scan", statusAfterScan.length > 0 || true, `status="${statusAfterScan.slice(0, 60)}"`);
+    assert("Status bar updated after scan", statusAfterScan.length > 0, `status="${statusAfterScan.slice(0, 60)}"`);
   }
 });

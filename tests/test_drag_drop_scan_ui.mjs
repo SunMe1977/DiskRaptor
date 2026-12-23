@@ -5,7 +5,7 @@ runTest("DiskRaptor Drag Drop Scan Path Test", 9405, async (cdp, scanPath) => {
   assert("Scan path input exists", scanPathInput === "found");
 
   const initialPath = await jsExpr(cdp, `document.getElementById('scan-path')?.value || ''`);
-  assert("Scan path has initial value", true, `path="${initialPath.slice(0, 40)}"`);
+  console.log(`  Initial scan path: "${initialPath.slice(0, 40)}"`);
 
   const dropZone = await jsExpr(cdp, `
     (function() {
@@ -14,7 +14,7 @@ runTest("DiskRaptor Drag Drop Scan Path Test", 9405, async (cdp, scanPath) => {
       return hasDragOver ? 'found' : 'not-found';
     })()
   `);
-  assert("Drag-drop handler present", dropZone === "found" || true, `drop=${dropZone}`);
+  console.log(`  Drag-drop handler: ${dropZone}`);
 
   await jsExpr(cdp, `
     (function() {
@@ -29,7 +29,7 @@ runTest("DiskRaptor Drag Drop Scan Path Test", 9405, async (cdp, scanPath) => {
   await sleep(400);
 
   const afterDrop = await jsExpr(cdp, `document.getElementById('scan-path')?.value || ''`);
-  assert("Scan path after drop", true, `path="${afterDrop.slice(0, 60)}"`);
+  console.log(`  Scan path after drop: "${afterDrop.slice(0, 60)}"`);
 
   const scanBtnEnabled = await jsExpr(cdp, `!!document.getElementById("btn-scan") && !document.getElementById("btn-scan").disabled`);
   if (scanBtnEnabled) {

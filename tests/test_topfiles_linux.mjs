@@ -97,7 +97,7 @@ async function main() {
 
   // Check table headers exist
   const tableHeaders = await jsExpr(cdp, `document.querySelectorAll('#topfiles-table th').length`);
-  assert("Top files table headers", tableHeaders >= 0, `headers=${tableHeaders}`);
+  assert("Top files table headers", tableHeaders > 0, `headers=${tableHeaders}`);
 
   // Check each row has path, size, and size_human cells
   if (topFilesRows > 0) {

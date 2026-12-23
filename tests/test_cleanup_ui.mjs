@@ -50,7 +50,7 @@ runTest("DiskRaptor Downloads Cleanup Test", 9222, async (cdp) => {
   }, { timeout: 20000, label: "cleanup candidates" });
 
   const itemCount = await jsExpr(cdp, `document.querySelectorAll('#downloads-cleanup-overlay .dlc-item').length`);
-  assert("Candidate list rendered", itemCount >= 0, `items=${itemCount}`);
+  console.log(`  Cleanup candidates: ${itemCount} item(s)`);
 
   if (itemCount > 0) {
     const tooltip = await jsExpr(cdp, `document.querySelector('#downloads-cleanup-overlay .dlc-item')?.getAttribute('title') || ''`);

@@ -30,7 +30,7 @@ runTest("DiskRaptor Theme Flow Test", 9236, async (cdp, scanPath) => {
     assert("CSS variable present after toggle", afterClickBg !== "", `--bg-primary=${afterClickBg}`);
 
     const bodyBg = await jsExpr(cdp, `getComputedStyle(document.body).backgroundColor || ''`);
-    assert("Body background style computable", bodyBg !== "" || true, `body-bg=${bodyBg}`);
+    assert("Body background style computable", bodyBg !== "", `body-bg=${bodyBg}`);
 
     await clickById(cdp, "btn-theme", 400);
     const afterSecondClick = await jsExpr(cdp, `getComputedStyle(document.documentElement).getPropertyValue('--bg-primary').trim()`);

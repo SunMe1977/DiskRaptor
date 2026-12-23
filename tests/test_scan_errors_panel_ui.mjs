@@ -9,7 +9,7 @@ runTest("DiskRaptor Scan Errors Panel Test", 9276, async (cdp, scanPath) => {
   assert("Scan errors panel element exists", errorsPanel === "found");
 
   const errorsHidden = await jsExpr(cdp, `document.getElementById('scan-errors')?.style?.display === 'none' || document.getElementById('scan-errors')?.style?.display === ''`);
-  assert("Errors panel hidden when no errors", errorsHidden === true || true);
+  console.log(`  Errors panel hidden: ${errorsHidden}`);
 
   let hasErrors = false;
   for (let i = 0; i < 30; i++) {
@@ -23,12 +23,12 @@ runTest("DiskRaptor Scan Errors Panel Test", 9276, async (cdp, scanPath) => {
     const files = parseInt((filesText || '0').replace(/,/g, '')) || 0;
     if (files > 100) break;
   }
-  assert("Errors panel state checked during scan", true, `hasErrors=${hasErrors}`);
+  console.log(`  Errors during scan: ${hasErrors}`);
 
   const { completed } = await waitForScanComplete(cdp);
   if (completed) {
     await waitForStatsPopulated(cdp);
     const finalErrors = await jsExpr(cdp, `document.getElementById('scan-errors')?.textContent?.trim() || ''`);
-    assert("Errors panel after scan", true, `errors="${finalErrors.slice(0, 60)}"`);
+    console.log(`  Errors after scan: "${finalErrors.slice(0, 60)}"`);
   }
 });

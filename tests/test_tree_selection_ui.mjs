@@ -58,5 +58,5 @@ runTest("DiskRaptor Tree Node Selection Test", 9403, async (cdp, scanPath) => {
   }
 
   const statusBarText = await jsExpr(cdp, `document.querySelector('.status-bar')?.textContent || ''`);
-  assert("Status bar has content", statusBarText.length > 0 || true, `status="${statusBarText.slice(0, 60)}"`);
+  assert("Status bar has content", statusBarText.length > 0, `status="${statusBarText.slice(0, 60)}"`);
 });

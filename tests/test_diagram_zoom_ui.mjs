@@ -15,7 +15,7 @@ runTest("DiskRaptor Diagram Zoom Test", 9256, async (cdp, scanPath) => {
 
   if (zoomBtns.length >= 2) {
     const initialZoom = await jsExpr(cdp, `document.getElementById('zoom-label')?.textContent?.trim() || ''`);
-    assert("Initial zoom label readable", initialZoom.length > 0 || true, `zoom="${initialZoom}"`);
+    assert("Initial zoom label readable", initialZoom.length > 0, `zoom="${initialZoom}"`);
 
     const secondZoom = zoomBtns[1];
     await jsExpr(cdp, `
@@ -29,7 +29,7 @@ runTest("DiskRaptor Diagram Zoom Test", 9256, async (cdp, scanPath) => {
     await sleep(400);
 
     const afterZoom = await jsExpr(cdp, `document.getElementById('zoom-label')?.textContent?.trim() || ''`);
-    assert("Zoom label updated after click", afterZoom.length >= 0, `zoom="${afterZoom}"`);
+    assert("Zoom label updated after click", afterZoom.length > 0, `zoom="${afterZoom}"`);
 
     const activeZoomBtn = await jsExpr(cdp, `document.querySelector('.zoom-btn.active, [data-zoom].active') ? 'found' : 'not-found'`);
     assert("Zoom button shows active state", activeZoomBtn === "found");
@@ -45,6 +45,7 @@ runTest("DiskRaptor Diagram Zoom Test", 9256, async (cdp, scanPath) => {
       })()
     `);
     await sleep(300);
-    assert("Fit zoom button clickable", true);
+    const fitLabel = await jsExpr(cdp, `document.getElementById('zoom-label')?.textContent?.trim() || ''`);
+    assert("Fit zoom button clickable", fitLabel.length > 0, `label="${fitLabel}"`);
   }
 });

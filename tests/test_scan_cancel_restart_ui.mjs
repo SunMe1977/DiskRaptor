@@ -34,5 +34,5 @@ runTest("DiskRaptor Scan Cancel Restart Cycle Test", 9254, async (cdp, scanPath)
   await sleep(1000);
 
   const statusAfterCancel = await jsExpr(cdp, `document.querySelector('.status-bar')?.textContent || ''`);
-  assert("Status bar shows state after cancel", statusAfterCancel.length > 0 || true, `status="${statusAfterCancel}"`);
+  assert("Status bar shows state after cancel", statusAfterCancel.length > 0, `status="${statusAfterCancel}"`);
 });

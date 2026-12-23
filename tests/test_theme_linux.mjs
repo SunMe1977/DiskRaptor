@@ -250,9 +250,8 @@ async function main() {
   await sleep(500);
 
   const settingsVisible = await jsExpr(cdp, `document.getElementById('settings-overlay')?.style?.display === 'flex'`);
+  assert("Settings overlay visible", settingsVisible === true);
   if (settingsVisible) {
-    assert("Settings overlay visible", true);
-
     // Change theme to dark
     const themeSelect = await jsExpr(cdp, `
       (function() {

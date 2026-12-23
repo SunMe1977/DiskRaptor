@@ -124,7 +124,7 @@ async function main() {
     await sleep(500);
 
     const filteredCount = await jsExpr(cdp, `document.querySelectorAll('.tree-node').length`);
-    assert("Tree nodes after filter 'a'", filteredCount >= 0, `count=${filteredCount}`);
+    console.log(`  Tree nodes after filter 'a': ${filteredCount}`);
 
     // Clear filter
     await jsExpr(cdp, `
@@ -136,7 +136,8 @@ async function main() {
       })()
     `);
     await sleep(300);
-    assert("Tree filter cleared", true);
+    const cleared = await jsExpr(cdp, `document.getElementById('tree-filter')?.value === ''`);
+    assert("Tree filter cleared", cleared === true);
 
     // Type a more specific filter
     await jsExpr(cdp, `

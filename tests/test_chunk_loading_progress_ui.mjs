@@ -9,10 +9,10 @@ runTest("DiskRaptor Chunk Loading Progress Test", 9277, async (cdp, scanPath) =>
   await waitForTreeReady(cdp);
 
   const chunkLoaderActive = await jsExpr(cdp, `document.querySelector('#tree-panel .status-bar')?.textContent?.includes('Loading chunks') || document.querySelector('#tree-panel .status-bar')?.textContent?.includes('Loading')`);
-  assert("Chunk loading indicator found", true, `loading=${chunkLoaderActive}`);
+  console.log(`  Chunk loading indicator: ${chunkLoaderActive}`);
 
   const treePanelStatus = await jsExpr(cdp, `document.querySelector('#tree-panel .status-bar')?.textContent?.trim() || ''`);
-  assert("Tree panel status bar exists", treePanelStatus.length >= 0, `status="${treePanelStatus.slice(0, 60)}"`);
+  assert("Tree panel status bar exists", treePanelStatus.length > 0, `status="${treePanelStatus.slice(0, 60)}"`);
 
   const treeRows = await jsExpr(cdp, `document.querySelectorAll('.tree-row').length`);
   assert("Tree rows loaded via chunks", treeRows > 0, `rows=${treeRows}`);
@@ -25,5 +25,7 @@ runTest("DiskRaptor Chunk Loading Progress Test", 9277, async (cdp, scanPath) =>
       return;
     }
   }
-  assert("Chunk loading progress tracked", true);
+  // Chunks finished loading before we could observe the "Loading" state
+  // (small scans complete quickly); the tree already has rows, so this is fine.
+  console.log("  Chunk loading finished before observation window");
 });

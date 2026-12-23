@@ -47,7 +47,7 @@ runTest("DiskRaptor Tree Filter Flow Test", 9234, async (cdp, scanPath) => {
       await sleep(400);
 
       const afterTypeFilter = await jsExpr(cdp, `document.querySelectorAll('.tree-row').length`);
-      assert("Type filter applied", afterTypeFilter >= 0, `rows=${afterTypeFilter}`);
+      assert("Type filter applied", afterTypeFilter <= allRows, `rows=${afterTypeFilter}`);
 
       const activeTypeBtn = await jsExpr(cdp, `document.querySelector('.type-filter.active, [data-ext].active') ? 'found' : 'not-found'`);
       assert("Type filter button shows active state", activeTypeBtn === "found");

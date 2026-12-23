@@ -268,7 +268,7 @@ async function main() {
 
   // Verify exported file was created
   const exportFiles = fs.readdirSync(EXPORT_DIR).filter(f => !f.startsWith('.'));
-  assert("Export files in output dir", exportFiles.length >= 0, `files: ${exportFiles.length}`);
+  assert("Export files in output dir", exportFiles.length > 0, `files: ${exportFiles.length}`);
 
   // Results
   console.log(`\n=== RESULTS ===`);

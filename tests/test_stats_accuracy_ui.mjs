@@ -32,6 +32,6 @@ runTest("DiskRaptor Stats Panel Accuracy Test", 9260, async (cdp, scanPath) => {
 
   if (backendStats && typeof backendStats === 'object') {
     const backendFiles = parseInt(backendStats.files_found || backendStats.files || 0);
-    assert("Backend files_found consistent", backendFiles >= 0 || true, `backend=${backendStats.files_found}`);
+    assert("Backend files_found consistent", Number.isFinite(backendFiles) && backendFiles >= 0, `backend=${backendStats.files_found}`);
   }
 });

@@ -13,12 +13,12 @@ runTest("DiskRaptor About Update Check Test", 9280, async (cdp) => {
 
     if (updateBtn === "found") {
       const initialState = await jsExpr(cdp, `document.getElementById('about-update-check')?.textContent?.trim() || ''`);
-      assert("Update button has initial text", initialState.length > 0 || true, `text="${initialState}"`);
+      assert("Update button has initial text", initialState.length > 0, `text="${initialState}"`);
 
       await clickById(cdp, "about-update-check", 400);
 
       const checkingState = await jsExpr(cdp, `document.getElementById('about-update-check')?.textContent?.trim() || ''`);
-      assert("Update button shows checking state", true, `text="${checkingState}"`);
+      assert("Update button shows checking state", checkingState.length > 0, `text="${checkingState}"`);
 
       const backendCheck = await jsInvoke(cdp,
         "window.__TAURI__.invoke('check_for_updates', {})"
@@ -33,7 +33,7 @@ runTest("DiskRaptor About Update Check Test", 9280, async (cdp) => {
       await sleep(3000);
 
       const finalState = await jsExpr(cdp, `document.getElementById('about-update-check')?.textContent?.trim() || ''`);
-      assert("Update button shows final state", finalState.length >= 0, `text="${finalState.slice(0, 60)}"`);
+      assert("Update button shows final state", finalState.length > 0, `text="${finalState.slice(0, 60)}"`);
     }
 
     await clickById(cdp, "btn-about-close", 300);

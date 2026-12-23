@@ -58,7 +58,8 @@ runTest("DiskRaptor Filters Test", 9211, async (cdp, scanPath) => {
       })()
     `);
     await sleep(300);
-    assert("Tree filter cleared", true);
+    const filterCleared = await jsExpr(cdp, `document.getElementById('tree-filter')?.value === ''`);
+    assert("Tree filter cleared", filterCleared === true);
   }
 
   const scanPathVal = await jsExpr(cdp, `document.getElementById('scan-path')?.value || ''`);

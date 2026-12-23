@@ -62,11 +62,10 @@ runTest("DiskRaptor S.M.A.R.T. real-value check", 9255, async (cdp) => {
   }
   // Guard against a null report or an explicit error wrapper ({success:false}).
   if (!report || report.success === false) {
-    assert("get_smart_status handled gracefully", true);
     console.log(`  SMART unavailable on this platform: ${invokeErr || JSON.stringify(report).slice(0, 150)}`);
     return;
   }
-  assert("get_smart_status returned a report", true);
+  console.log("  get_smart_status returned a report");
 
   const attrs = Array.isArray(report.attributes) ? report.attributes : [];
   const source = report.source || "";
@@ -132,7 +131,7 @@ runTest("DiskRaptor S.M.A.R.T. real-value check", 9255, async (cdp) => {
       (report.friendly_name && report.friendly_name !== "") ||
       Number(report.capacity) > 0;
     if (hasIdentity) {
-      assert("fallback shows real disk identity (model/capacity)", true);
+      console.log("  Fallback shows real disk identity (model/capacity).");
     } else {
       // Virtualized CI disks legitimately report no model/capacity; the
       // graceful fallback is still a non-crashing report with a status.

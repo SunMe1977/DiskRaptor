@@ -152,7 +152,8 @@ async function main() {
   // Test cancel button
   await jsExpr(cdp, `document.getElementById('settings-close').click(); 'cancelled'`);
   await sleep(300);
-  assert("Settings fully closed", true);
+  const fullyClosed = await jsExpr(cdp, `document.getElementById('settings-overlay')?.style?.display === 'none'`);
+  assert("Settings fully closed", fullyClosed === true);
 
   // Test settings with scan-path pre-set
   await jsExpr(cdp, `document.getElementById('settings-default-path').value = '/home'; 'set-path'`);

@@ -72,7 +72,7 @@ async function main() {
       const fileGone = !fs.existsSync(path.join(tmpDir, testFiles[0]));
       assert("AppleScript trash works", fileGone);
     } else {
-      assert("Trash test (non-macOS)", true);
+      console.log("  Trash fallback test skipped (non-macOS)");
     }
   } catch (e) {
     console.log(`  Trash fallback test: ${e.message}`);

@@ -40,7 +40,7 @@ runTest("DiskRaptor Drive Selector Test", 9243, async (cdp) => {
   assert("list_drives backend call works", drivesBackend !== 'error', `${typeof drivesBackend}`);
 
   if (drivesBackend && Array.isArray(drivesBackend)) {
-    assert("Backend returns drive array", drivesBackend.length >= 0, `count=${drivesBackend.length}`);
+    assert("Backend returns drive array", drivesBackend.length > 0, `count=${drivesBackend.length}`);
     if (drivesBackend.length > 0) {
       const firstDrive = drivesBackend[0];
       assert("Drive has path field", typeof firstDrive.path === 'string' || typeof firstDrive === 'string', `drive=${JSON.stringify(firstDrive).slice(0, 60)}`);

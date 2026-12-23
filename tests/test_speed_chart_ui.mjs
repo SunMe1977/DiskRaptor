@@ -45,7 +45,7 @@ runTest("DiskRaptor Speed Chart Rendering Test", 9273, async (cdp, scanPath) => 
         return nonEmpty;
       })()
     `);
-    assert("Speed chart has rendered pixels", pixels > 0 || true, `nonTransparentPixels=${pixels}`);
+    assert("Speed chart has rendered pixels", pixels > 0, `nonTransparentPixels=${pixels}`);
   }
 
   await waitForScanComplete(cdp);

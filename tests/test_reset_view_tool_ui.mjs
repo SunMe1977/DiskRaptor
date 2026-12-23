@@ -28,7 +28,7 @@ runTest("DiskRaptor Reset View Tool Test", 9278, async (cdp, scanPath) => {
   assert("Tree filter cleared", treeFilter === "", `filter="${treeFilter}"`);
 
   const zoomLabel = await jsExpr(cdp, `document.getElementById('zoom-label')?.textContent?.trim() || ''`);
-  assert("Zoom label exists after reset", zoomLabel.length >= 0, `zoom="${zoomLabel}"`);
+  assert("Zoom label exists after reset", zoomLabel.length > 0, `zoom="${zoomLabel}"`);
 
   // reset-view clears the scan state (empty tree) and returns to the welcome
   // page — that is the intended behaviour of "Reset View".
@@ -44,5 +44,5 @@ runTest("DiskRaptor Reset View Tool Test", 9278, async (cdp, scanPath) => {
   assert("Welcome page shown after reset", welcomeShown === true);
 
   const statusBar = await jsExpr(cdp, `document.querySelector('.status-bar')?.textContent?.trim() || ''`);
-  assert("Status bar has content after reset", statusBar.length >= 0, `status="${statusBar.slice(0, 60)}"`);
+  assert("Status bar has content after reset", statusBar.length > 0, `status="${statusBar.slice(0, 60)}"`);
 });

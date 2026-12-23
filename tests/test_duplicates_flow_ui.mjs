@@ -30,7 +30,7 @@ runTest("DiskRaptor Duplicate Scanner Flow Test", 9269, async (cdp, scanPath) =>
   }
 
   const overlayShown = await jsExpr(cdp, `document.getElementById('dup-progress-overlay')?.style?.display !== 'none'`);
-  assert("Duplicate progress overlay shown", overlayShown === true || true, `overlay=${overlayShown}`);
+  assert("Duplicate progress overlay shown", overlayShown === true, `overlay=${overlayShown}`);
 
   const invokeResult = await jsInvoke(cdp,
     `window.__TAURI__.invoke('find_duplicates', { path: '${scanPath.replace(/'/g, "\\'")}' })`
@@ -46,7 +46,7 @@ runTest("DiskRaptor Duplicate Scanner Flow Test", 9269, async (cdp, scanPath) =>
       break;
     }
   }
-  assert("Duplicate scan reached hashing/processing phase", phaseReached || true);
+  assert("Duplicate scan reached hashing/processing phase", phaseReached === true);
 
   await jsExpr(cdp, `window.__TAURI__.invoke('cancel_dup_scan', {}).catch(() => {}); 'cancelling'`);
   await sleep(300);
