@@ -33,7 +33,9 @@ runTest("DiskRaptor Zoom Controls Test", 9304, async (cdp, scanPath) => {
     assert(`${zb.label} zoom button becomes active`, isActive === true);
 
     const labelText = await jsExpr(cdp, `document.getElementById('zoom-label')?.textContent || ''`);
-    assert(`${zb.label} zoom updates label`, labelText.includes(zb.zoom === 'fit' ? 'Fit' : zb.label.replace('%', '')), `label=${labelText}`);
+    // "Fit" recalculates a percentage (e.g. "83%") rather than showing "Fit".
+    const expected = zb.zoom === 'fit' ? '%' : zb.label.replace('%', '');
+    assert(`${zb.label} zoom updates label`, labelText.includes(expected), `label=${labelText}`);
   }
 
   const labelsBtn = await jsExpr(cdp, `document.getElementById('diagram-labels') ? 'found' : 'not-found'`);

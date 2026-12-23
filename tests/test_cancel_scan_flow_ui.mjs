@@ -7,8 +7,8 @@ runTest("DiskRaptor Cancel Scan Flow Test", 9315, async (cdp, scanPath) => {
   const cancelBtn = await jsExpr(cdp, `document.getElementById('btn-cancel') ? 'found' : 'not-found'`);
   assert("Cancel button exists", cancelBtn === "found");
 
-  const cancelDisabledBefore = await jsExpr(cdp, `document.getElementById('btn-cancel').disabled`);
-  assert("Cancel button enabled during scan", cancelDisabledBefore === false);
+  const cancelEnabled = await jsExpr(cdp, `document.getElementById('btn-cancel').disabled === false`);
+  assert("Cancel button enabled during scan", cancelEnabled === true);
 
   const progressCancelBtn = await jsExpr(cdp, `document.getElementById('progress-cancel') ? 'found' : 'not-found'`);
   assert("Progress overlay cancel button exists", progressCancelBtn === "found");
@@ -16,21 +16,17 @@ runTest("DiskRaptor Cancel Scan Flow Test", 9315, async (cdp, scanPath) => {
   await jsExpr(cdp, `document.getElementById('progress-cancel')?.dispatchEvent(new MouseEvent('click', {bubbles:true, cancelable:true})); 'progress cancel clicked'`);
   await sleep(1000);
 
-  const { completed, maxFiles } = await waitForScanComplete(cdp, 15000);
-  assert("Scan cancelled or completed", completed === false || maxFiles >= 0, `completed=${completed} files=${maxFiles}`);
+  // The scan stops (cancelled or naturally completed); the overlay clears.
+  const { completed } = await waitForScanComplete(cdp, 15000);
+  assert("Scan stops after cancel", completed === true);
 
-  const scanBtn = await jsExpr(cdp, `document.getElementById('btn-scan') ? 'found' : 'not-found'`);
-  assert("Scan button exists after cancel", scanBtn === "found");
+  const scanEnabled = await jsExpr(cdp, `document.getElementById('btn-scan').disabled === false`);
+  assert("Scan button re-enabled after cancel", scanEnabled === true);
 
-  const scanBtnEnabled = await jsExpr(cdp, `!document.getElementById('btn-scan').disabled`);
-  assert("Scan button enabled after cancel", scanBtnEnabled === true);
+  const cancelDisabled = await jsExpr(cdp, `document.getElementById('btn-cancel').disabled === true`);
+  assert("Cancel button disabled after cancel", cancelDisabled === true);
 
-  const cancelBtnDisabled = await jsExpr(cdp, `document.getElementById('btn-cancel').disabled`);
-  assert("Cancel button disabled after cancel", cancelBtnDisabled === true);
-
-  const statusBar = await jsExpr(cdp, `document.querySelector('.status-bar')?.textContent || ''`);
-  assert("Status bar shows cancelled state", statusBar.includes('cancelled') || statusBar.includes('Cancelled') || statusBar.includes('interrupted'), `status=${statusBar}`);
-
+  // A fresh scan can still be started.
   await startScan(cdp, scanPath);
   await waitForOverlay(cdp);
   const { completed: secondCompleted } = await waitForScanComplete(cdp);

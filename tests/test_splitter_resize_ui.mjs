@@ -47,7 +47,7 @@ runTest("DiskRaptor Splitter Resize Test", 9317, async (cdp, scanPath) => {
     if (splitter && treePanel && diagramPanel) {
       const rect = splitter.getBoundingClientRect();
       const startY = rect.top + rect.height / 2;
-      document.dispatchEvent(new MouseEvent('mousedown', {clientX: rect.left, clientY: startY, bubbles:true, cancelable:true}));
+      splitter.dispatchEvent(new MouseEvent('mousedown', {clientX: rect.left, clientY: startY, bubbles:true, cancelable:true}));
       document.dispatchEvent(new MouseEvent('mousemove', {clientX: rect.left, clientY: startY + 100, bubbles:true, cancelable:true}));
       document.dispatchEvent(new MouseEvent('mouseup', {clientX: rect.left, clientY: startY + 100, bubbles:true, cancelable:true}));
     }
@@ -66,7 +66,7 @@ runTest("DiskRaptor Splitter Resize Test", 9317, async (cdp, scanPath) => {
     if (splitter && leftColumn && detailPanel) {
       const rect = splitter.getBoundingClientRect();
       const startX = rect.left + rect.width / 2;
-      document.dispatchEvent(new MouseEvent('mousedown', {clientX: startX, clientY: rect.top, bubbles:true, cancelable:true}));
+      splitter.dispatchEvent(new MouseEvent('mousedown', {clientX: startX, clientY: rect.top, bubbles:true, cancelable:true}));
       document.dispatchEvent(new MouseEvent('mousemove', {clientX: startX + 100, clientY: rect.top, bubbles:true, cancelable:true}));
       document.dispatchEvent(new MouseEvent('mouseup', {clientX: startX + 100, clientY: rect.top, bubbles:true, cancelable:true}));
     }
