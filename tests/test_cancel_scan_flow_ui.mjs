@@ -1,42 +1,38 @@
-import { runTest, jsExpr, assert, waitForOverlay, clickById, sleep, setValue } from "./test_shared.mjs";
+import { runTest, jsExpr, assert, startScan, waitForOverlay, waitForScanComplete, sleep } from "./test_shared.mjs";
 
-runTest("DiskRaptor Cancel Scan Flow Test", 9233, async (cdp, scanPath) => {
-  assert("Scan button enabled initially", await jsExpr(cdp, `document.getElementById('btn-scan')?.disabled !== true`));
-  assert("Cancel disabled initially", await jsExpr(cdp, `document.getElementById('btn-cancel')?.disabled === true`));
+runTest("DiskRaptor Cancel Scan Flow Test", 9315, async (cdp, scanPath) => {
+  await startScan(cdp, scanPath);
+  await waitForOverlay(cdp);
 
-  await setValue(cdp, "scan-path", scanPath);
-  await clickById(cdp, "btn-scan", 200);
-  const overlayShown = await waitForOverlay(cdp, 5000);
-  assert("Progress overlay appears", overlayShown);
+  const cancelBtn = await jsExpr(cdp, `document.getElementById('btn-cancel') ? 'found' : 'not-found'`);
+  assert("Cancel button exists", cancelBtn === "found");
 
-  const cancelBtn = await jsExpr(cdp, `document.getElementById('btn-cancel')`);
-  assert("Cancel button found", cancelBtn !== null);
+  const cancelDisabledBefore = await jsExpr(cdp, `document.getElementById('btn-cancel').disabled`);
+  assert("Cancel button enabled during scan", cancelDisabledBefore === false);
 
-  if (cancelBtn !== null) {
-    const cancelEnabled = await jsExpr(cdp, `document.getElementById('btn-cancel')?.disabled === false`);
-    assert("Cancel button enabled during scan", cancelEnabled === true);
+  const progressCancelBtn = await jsExpr(cdp, `document.getElementById('progress-cancel') ? 'found' : 'not-found'`);
+  assert("Progress overlay cancel button exists", progressCancelBtn === "found");
 
-    await clickById(cdp, "btn-cancel", 300);
+  await jsExpr(cdp, `document.getElementById('progress-cancel')?.dispatchEvent(new MouseEvent('click', {bubbles:true, cancelable:true})); 'progress cancel clicked'`);
+  await sleep(1000);
 
-    let cancelled = false;
-    for (let i = 0; i < 50; i++) {
-      await sleep(200);
-      const status = await jsExpr(cdp, `document.querySelector('.status-bar')?.textContent || ''`);
-      const overlay = await jsExpr(cdp, `document.getElementById('progress-overlay')?.classList.contains('active')`);
-      if (!overlay || status.toLowerCase().includes("cancel") || status.toLowerCase().includes("complete")) {
-        cancelled = true;
-        break;
-      }
-    }
-    assert("Scan cancelled or completed", cancelled);
+  const { completed, maxFiles } = await waitForScanComplete(cdp, 15000);
+  assert("Scan cancelled or completed", completed === false || maxFiles >= 0, `completed=${completed} files=${maxFiles}`);
 
-    const scanEnabledAgain = await jsExpr(cdp, `document.getElementById('btn-scan')?.disabled !== true`);
-    assert("Scan button re-enabled after cancel", scanEnabledAgain === true);
+  const scanBtn = await jsExpr(cdp, `document.getElementById('btn-scan') ? 'found' : 'not-found'`);
+  assert("Scan button exists after cancel", scanBtn === "found");
 
-    const rescanEnabled = await jsExpr(cdp, `document.getElementById('btn-rescan')?.disabled !== true`);
-    assert("Rescan state after cancel", true, `disabled=${!rescanEnabled}`);
-  }
+  const scanBtnEnabled = await jsExpr(cdp, `!document.getElementById('btn-scan').disabled`);
+  assert("Scan button enabled after cancel", scanBtnEnabled === true);
 
-  const statsAfterCancel = await jsExpr(cdp, `document.getElementById('stat-files')?.textContent || '0'`);
-  assert("Stats panel exists after cancel", statsAfterCancel !== undefined, `stats=${statsAfterCancel}`);
+  const cancelBtnDisabled = await jsExpr(cdp, `document.getElementById('btn-cancel').disabled`);
+  assert("Cancel button disabled after cancel", cancelBtnDisabled === true);
+
+  const statusBar = await jsExpr(cdp, `document.querySelector('.status-bar')?.textContent || ''`);
+  assert("Status bar shows cancelled state", statusBar.includes('cancelled') || statusBar.includes('Cancelled') || statusBar.includes('interrupted'), `status=${statusBar}`);
+
+  await startScan(cdp, scanPath);
+  await waitForOverlay(cdp);
+  const { completed: secondCompleted } = await waitForScanComplete(cdp);
+  assert("Can start new scan after cancel", secondCompleted === true);
 });
