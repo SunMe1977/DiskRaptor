@@ -17,7 +17,7 @@ runTest("DiskRaptor Status Bar Free Space Test", 9502, async (cdp, scanPath) => 
   assert("Status bar shows completion state", hasComplete === true, `status=${statusText}`);
 
   const hasFreeSpace = statusText.includes('Free:') || statusText.includes('free');
-  assert("Status bar may show free space info", hasFreeSpace === true || true, `status=${statusText}`);
+  assert("Status bar shows free space info", hasFreeSpace === true, `status=${statusText}`);
 
   const nodeCount = await jsExpr(cdp, `document.getElementById('node-count') ? 'found' : 'not-found'`);
   assert("Node count badge exists", nodeCount === "found");

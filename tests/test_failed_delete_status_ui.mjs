@@ -35,10 +35,10 @@ runTest("DiskRaptor Failed Delete Status Test", 9288, async (cdp, scanPath) => {
       await sleep(1000);
 
       const toast = await jsExpr(cdp, `document.querySelector('.toast') ? 'found' : 'not-found'`);
-      assert("Toast may appear after delete", toast === "found" || toast === "not-found");
+      console.log(`  Toast after delete: ${toast}`);
     }
   }
 
   const statusBar = await jsExpr(cdp, `document.querySelector('.status-bar')?.textContent || ''`);
-  assert("Status bar still shows state", statusBar.length >= 0, `status=${statusBar}`);
+  assert("Status bar still shows state", statusBar.length > 0, `status=${statusBar}`);
 });

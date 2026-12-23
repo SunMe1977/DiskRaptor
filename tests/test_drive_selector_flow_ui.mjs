@@ -19,8 +19,8 @@ runTest("DiskRaptor Drive Selector Flow Test", 9500, async (cdp, scanPath) => {
   const driveMenu = await jsExpr(cdp, `document.getElementById('drive-menu') ? 'found' : 'not-found'`);
   assert("Drive menu opens", driveMenu === "found");
 
-  const driveItems = await jsExpr(cdp, `document.querySelectorAll('#drive-menu [role="menuitem"], #drive-menu button, #drive-menu .drive-item').length`);
-  assert("Drive menu has items", driveItems >= 0, `items=${driveItems}`);
+  const driveItems = await jsExpr(cdp, `document.querySelectorAll('#drive-menu .drive-item').length`);
+  assert("Drive menu has items", driveItems > 0, `items=${driveItems}`);
 
   await jsExpr(cdp, `document.dispatchEvent(new KeyboardEvent('keydown', {key:'Escape', bubbles:true})); 'esc'`);
   await sleep(200);

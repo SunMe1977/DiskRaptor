@@ -31,8 +31,8 @@ runTest("DiskRaptor Context Menu Delete Test", 9510, async (cdp, scanPath) => {
       `);
       assert("Context menu has items", Array.isArray(ctxItems) && ctxItems.length > 0, `items=${JSON.stringify(ctxItems)}`);
 
-      const deleteItem = await jsExpr(cdp, `document.querySelector('#tree-context-menu [data-action="delete"], #tree-context-menu [data-action="trash"], #tree-context-menu [data-action="move-to-trash"]') ? 'found' : 'not-found'`);
-      assert("Context menu has delete/trash action", deleteItem === "found" || deleteItem === "not-found", `delete=${deleteItem}`);
+      const deleteItem = await jsExpr(cdp, `document.querySelector('#tree-context-menu [data-action="delete"]') ? 'found' : 'not-found'`);
+      assert("Context menu has delete/trash action", deleteItem === "found");
 
       await jsExpr(cdp, `document.dispatchEvent(new KeyboardEvent('keydown', {key:'Escape', bubbles:true})); 'esc close context menu'`);
       await sleep(200);

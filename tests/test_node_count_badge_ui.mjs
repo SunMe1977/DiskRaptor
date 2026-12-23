@@ -17,11 +17,11 @@ runTest("DiskRaptor Node Count Badge Test", 9517, async (cdp, scanPath) => {
   const treeRows = await jsExpr(cdp, `document.querySelectorAll('.tree-row').length`);
   assert("Tree has rows", treeRows > 0, `rows=${treeRows}`);
 
-  const visibleNodes = await jsExpr(cdp, `window.app?.treeView?.visibleNodes?.length ?? 0`);
-  assert("Visible nodes count accessible", visibleNodes >= 0, `visibleNodes=${visibleNodes}`);
+  const visibleNodes = await jsExpr(cdp, `window.__treeView ? window.__treeView.visibleNodes.length : 0`);
+  assert("Visible nodes count accessible", visibleNodes > 0, `visibleNodes=${visibleNodes}`);
 
   const treeRowsAfterWait = await jsExpr(cdp, `document.querySelectorAll('.tree-row').length`);
-  assert("Tree row count stable", treeRowsAfterWait === treeRows || treeRowsAfterWait >= 0, `before=${treeRows} after=${treeRowsAfterWait}`);
+  assert("Tree row count stable", treeRowsAfterWait === treeRows, `before=${treeRows} after=${treeRowsAfterWait}`);
 
   await sleep(1000);
 

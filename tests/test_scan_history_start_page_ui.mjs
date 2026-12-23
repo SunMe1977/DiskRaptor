@@ -19,8 +19,8 @@ runTest("DiskRaptor Scan History Start Page Test", 9507, async (cdp, scanPath) =
   const startHistoryAfterScan = await jsExpr(cdp, `document.getElementById('start-history') ? 'found' : 'not-found'`);
   assert("Start page history container still exists after second scan", startHistoryAfterScan === "found");
 
-  const historyContent = await jsExpr(cdp, `document.getElementById('start-history')?.textContent || ''`);
-  assert("Start page history may have content", historyContent.length >= 0, `content length=${historyContent.length}`);
+  const historyCount = await jsExpr(cdp, `(async () => { const r = await window.__TAURI__.invoke('load_settings', {}); return Array.isArray(r && r.scan_history) ? r.scan_history.length : -1; })()`);
+  assert("Scan history saved after scans", historyCount >= 1, `count=${historyCount}`);
 
   const welcomeScanBtn = await jsExpr(cdp, `document.getElementById('welcome-scan-btn') ? 'found' : 'not-found'`);
   assert("Welcome quick scan button still exists", welcomeScanBtn === "found");

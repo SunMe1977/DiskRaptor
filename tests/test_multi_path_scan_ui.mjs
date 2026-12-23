@@ -10,6 +10,7 @@ runTest("DiskRaptor Multi-Path Scan Test", 9509, async (cdp, scanPath) => {
   const scanPathInput = await jsExpr(cdp, `document.getElementById('scan-path') ? 'found' : 'not-found'`);
   assert("Scan path input exists", scanPathInput === "found");
 
+  // Semicolon-separated paths queue multiple scans (scan.js splits on ";").
   const multiPath = scanPath + ';' + scanPath;
   await jsExpr(cdp, `document.getElementById('scan-path').value = ${JSON.stringify(multiPath)}; 'multi-path set'`);
   await sleep(200);
@@ -21,10 +22,12 @@ runTest("DiskRaptor Multi-Path Scan Test", 9509, async (cdp, scanPath) => {
   assert("Progress overlay appears for multi-path scan", overlayShown === true);
 
   const { completed: multiCompleted } = await waitForScanComplete(cdp);
-  assert("Multi-path scan completes", multiCompleted === true || true);
+  assert("Multi-path scan completes", multiCompleted === true);
 
   await waitForStatsPopulated(cdp);
 
+  // Reset the path back to a single path.
   await jsExpr(cdp, `document.getElementById('scan-path').value = ${JSON.stringify(scanPath)}; 'path reset'`);
-  assert("Scan path reset to single path", true);
+  const resetValue = await jsExpr(cdp, `document.getElementById('scan-path').value`);
+  assert("Scan path reset to single path", resetValue === scanPath, `value=${resetValue}`);
 });

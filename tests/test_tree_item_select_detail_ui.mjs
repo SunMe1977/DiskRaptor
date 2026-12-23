@@ -35,7 +35,7 @@ runTest("DiskRaptor Tree Item Select Detail Test", 9263, async (cdp, scanPath) =
     assert("Selection action buttons exist", selActionButtons > 0, `buttons=${selActionButtons}`);
 
     const selActionDisabled = await jsExpr(cdp, `document.querySelectorAll('.sel-action[disabled]').length`);
-    assert("Some selection actions may be disabled for non-file items", selActionDisabled >= 0, `disabled=${selActionDisabled}`);
+    assert("Selection action disabled count within valid range", selActionDisabled >= 0 && selActionDisabled <= 5, `disabled=${selActionDisabled}`);
 
     await jsExpr(cdp, `
       const nodes = document.querySelectorAll('.tree-row');

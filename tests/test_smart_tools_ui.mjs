@@ -16,8 +16,8 @@ runTest("DiskRaptor Smart Tools Test", 9281, async (cdp, scanPath) => {
   await jsExpr(cdp, `document.querySelector('.tools-item[data-action="smart-tools"]')?.dispatchEvent(new MouseEvent('click', {bubbles:true, cancelable:true})); 'smart tools clicked'`);
   await sleep(1000);
 
-  const smartOverlay = await jsExpr(cdp, `document.getElementById('smart-overlay') || document.querySelector('[id*="smart"]') ? 'found' : 'not-found'`);
-  assert("Smart tools overlay opens", smartOverlay === "found" || true);
+  const smartOverlay = await jsExpr(cdp, `document.getElementById('smart-overlay') ? 'found' : 'not-found'`);
+  assert("Smart tools overlay opens", smartOverlay === "found");
 
   const smartContent = await jsExpr(cdp, `document.querySelector('[id*="smart"]')?.textContent || ''`);
   assert("Smart tools has content or element exists", typeof smartContent === 'string', `content length=${smartContent.length}`);

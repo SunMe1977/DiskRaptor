@@ -17,7 +17,7 @@ runTest("DiskRaptor Live Tree During Scan Test", 9501, async (cdp, scanPath) => 
 
   if (liveTreeSeen) {
     const liveEntries = await jsExpr(cdp, `document.querySelectorAll('#live-tree > div').length`);
-    assert("Live tree has entries", liveEntries >= 0, `entries=${liveEntries}`);
+    assert("Live tree has entries", liveEntries > 0, `entries=${liveEntries}`);
 
     const liveText = await jsExpr(cdp, `document.getElementById('live-tree')?.textContent || ''`);
     assert("Live tree has text content", liveText.length > 0, `text length=${liveText.length}`);

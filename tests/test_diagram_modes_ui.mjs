@@ -35,7 +35,7 @@ runTest("DiskRaptor Diagram Modes Test", 9303, async (cdp, scanPath) => {
       assert("Galaxy canvas renders", canvasCount > 0 || galaxyContainer === "found", `canvases=${canvasCount}`);
     } else {
       const canvasCount = await jsExpr(cdp, `document.querySelectorAll('#diagram-container canvas').length`);
-      assert(`${dm.name} diagram renders canvas`, canvasCount >= 0, `canvases=${canvasCount}`);
+      assert(`${dm.name} diagram renders canvas`, canvasCount > 0, `canvases=${canvasCount}`);
     }
   }
 

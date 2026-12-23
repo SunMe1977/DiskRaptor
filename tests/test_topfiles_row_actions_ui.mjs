@@ -14,7 +14,7 @@ runTest("DiskRaptor Top Files Row Actions Test", 9518, async (cdp, scanPath) => 
   assert("Top files body exists", topFilesBody === "found");
 
   const rowCount = await jsExpr(cdp, `document.querySelectorAll('#topfiles-body tr').length`);
-  assert("Top files has rows", rowCount >= 0, `rows=${rowCount}`);
+  assert("Top files has rows", rowCount > 0, `rows=${rowCount}`);
 
   if (rowCount > 0) {
     await jsExpr(cdp, `

@@ -14,7 +14,7 @@ runTest("DiskRaptor Cancel Scan Restart Test", 9298, async (cdp, scanPath) => {
   await sleep(1000);
 
   const { completed } = await waitForScanComplete(cdp, 15000);
-  assert("Scan cancelled or completed", completed === false || completed === true);
+  assert("Scan stops after cancel", completed === true);
 
   const scanBtnEnabled = await jsExpr(cdp, `!document.getElementById('btn-scan').disabled`);
   assert("Scan button enabled after cancel", scanBtnEnabled === true);

@@ -1,4 +1,4 @@
-import { runTest, jsExpr, assert, startScan, waitForOverlay, waitForScanComplete, waitForStatsPopulated, sleep } from "./test_shared.mjs";
+import { runTest, jsExpr, assert, startScan, waitForOverlay, waitForScanComplete, waitForStatsPopulated } from "./test_shared.mjs";
 
 runTest("DiskRaptor APFS Snapshots Test", 9282, async (cdp, scanPath) => {
   await startScan(cdp, scanPath);
@@ -7,18 +7,15 @@ runTest("DiskRaptor APFS Snapshots Test", 9282, async (cdp, scanPath) => {
   assert("Scan completed for APFS snapshots test", completed);
   await waitForStatsPopulated(cdp);
 
-  await jsExpr(cdp, `document.getElementById('btn-tools')?.dispatchEvent(new MouseEvent('click', {bubbles:true, cancelable:true})); 'tools clicked'`);
-  await sleep(300);
-
   const apfsItem = await jsExpr(cdp, `document.querySelector('.tools-item[data-action="apfs-snapshots"]') ? 'found' : 'not-found'`);
-  assert("APFS & Purgeable menu item exists", apfsItem === "found");
+  assert("APFS & Purgeable menu item exists in DOM", apfsItem === "found");
 
-  await jsExpr(cdp, `document.querySelector('.tools-item[data-action="apfs-snapshots"]')?.dispatchEvent(new MouseEvent('click', {bubbles:true, cancelable:true})); 'apfs clicked'`);
-  await sleep(1000);
+  const isMac = await jsExpr(cdp, `/mac/i.test(navigator.platform || '') || /mac/i.test(navigator.userAgent || '')`);
+  const visible = await jsExpr(cdp, `(function(){ const el = document.querySelector('.tools-item[data-action="apfs-snapshots"]'); return !!el && el.style.display !== 'none'; })()`);
 
-  const apfsOverlay = await jsExpr(cdp, `document.getElementById('apfs-overlay') || document.querySelector('[id*="apfs"]') ? 'found' : 'not-found'`);
-  assert("APFS overlay opens", apfsOverlay === "found" || true);
-
-  await jsExpr(cdp, `document.dispatchEvent(new KeyboardEvent('keydown', {key:'Escape', bubbles:true})); 'esc'`);
-  await sleep(200);
+  if (isMac === true) {
+    assert("APFS item visible on macOS", visible === true);
+  } else {
+    assert("APFS item hidden on non-macOS", visible === false);
+  }
 });

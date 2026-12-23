@@ -7,8 +7,10 @@ runTest("DiskRaptor Error Badge Details Test", 9515, async (cdp, scanPath) => {
   assert("Scan completed for error badge test", completed);
   await waitForStatsPopulated(cdp);
 
+  // The badge only appears when the scan recorded errors; a clean scan
+  // legitimately has none.
   const errorBadge = await jsExpr(cdp, `document.getElementById('scan-error-badge') ? 'found' : 'not-found'`);
-  assert("Error badge element exists (or not found - scan may have no errors)", errorBadge === "found" || errorBadge === "not-found");
+  console.log(`  Scan error badge: ${errorBadge}`);
 
   if (errorBadge === 'found') {
     const badgeText = await jsExpr(cdp, `document.getElementById('scan-error-badge')?.textContent || ''`);
@@ -17,16 +19,18 @@ runTest("DiskRaptor Error Badge Details Test", 9515, async (cdp, scanPath) => {
     await jsExpr(cdp, `document.getElementById('scan-error-badge')?.dispatchEvent(new MouseEvent('click', {bubbles:true, cancelable:true})); 'error badge clicked'`);
     await sleep(500);
 
-    const errorOverlay = await jsExpr(cdp, `document.querySelector('[style*="z-index:9999"]') || document.querySelector('.overlay-base[style*="fixed"]') ? 'found' : 'not-found'`);
+    const errorOverlay = await jsExpr(cdp, `document.querySelector('[style*="z-index:9999"]') ? 'found' : 'not-found'`);
     assert("Error details overlay opens", errorOverlay === "found");
 
     const errorRows = await jsExpr(cdp, `document.querySelectorAll('[style*="font-family:var(--font-mono)"]').length`);
-    assert("Error rows rendered", errorRows >= 0, `rows=${errorRows}`);
+    assert("Error rows rendered", errorRows > 0, `rows=${errorRows}`);
 
-    await jsExpr(cdp, `document.dispatchEvent(new KeyboardEvent('keydown', {key:'Escape', bubbles:true})); 'esc close error overlay'`);
+    await jsExpr(cdp, `document.querySelector('.sb-close')?.dispatchEvent(new MouseEvent('click', {bubbles:true, cancelable:true})); 'close error overlay'`);
     await sleep(300);
+  } else {
+    console.log("  No scan errors — error badge absent, skipping details check.");
   }
 
   const errorDisplay = await jsExpr(cdp, `document.getElementById('scan-error-display') ? 'found' : 'not-found'`);
-  assert("Error display element exists", errorDisplay === "found" || errorDisplay === "not-found");
+  console.log(`  Scan error display element: ${errorDisplay}`);
 });

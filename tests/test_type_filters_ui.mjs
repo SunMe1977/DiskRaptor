@@ -28,7 +28,7 @@ runTest("DiskRaptor Type Filters Test", 9301, async (cdp, scanPath) => {
     assert(`${filter.name} filter button becomes active`, activeBtn === true);
 
     const filteredRows = await jsExpr(cdp, `document.querySelectorAll('.tree-row').length`);
-    assert(`${filter.name} filter shows results`, filteredRows >= 0, `rows=${filteredRows}`);
+    assert(`${filter.name} filter shows results`, filteredRows <= initialRows, `rows=${filteredRows}`);
   }
 
   const customBtn = await jsExpr(cdp, `document.querySelector('[data-ext="custom"]') ? 'found' : 'not-found'`);

@@ -40,7 +40,7 @@ runTest("DiskRaptor File Ops Delete Restore Test", 9293, async (cdp, scanPath) =
     assert("Copy action button exists", copyBtn === "found");
 
     const actionDisabledCount = await jsExpr(cdp, `document.querySelectorAll('.sel-action[disabled]').length`);
-    assert("Some actions may be disabled for non-file items", actionDisabledCount >= 0, `disabled=${actionDisabledCount}`);
+    assert("Action disabled count within valid range", actionDisabledCount >= 0 && actionDisabledCount <= 5, `disabled=${actionDisabledCount}`);
   }
 
   const scanBtnEnabled = await jsExpr(cdp, `!document.getElementById('btn-scan').disabled`);
