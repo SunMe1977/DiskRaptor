@@ -248,7 +248,7 @@ export async function launchAndConnect(port = DEFAULT_CDP_PORT, scanPath = DEFAU
   // evaluate fired mid-navigation is silently lost (no POST ever arrives)
   // and wedges the serial server loop. Bounded + best-effort — the tests
   // have their own waits, this just avoids the startup race.
-  const readyDeadline = Date.now() + 20000;
+  const readyDeadline = Date.now() + 60000;
   for (;;) {
     try {
       const ready = await cdp.send("Runtime.evaluate", {

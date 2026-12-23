@@ -1,4 +1,4 @@
-import { runTest, jsExpr, assert, sleep, startScan, waitForOverlay, waitForScanComplete, waitForStatsPopulated, waitForTreeReady } from "./test_shared.mjs";
+import { runTest, jsExpr, assert, startScan, waitForOverlay, waitForScanComplete, waitForStatsPopulated, waitForTreeReady } from "./test_shared.mjs";
 
 runTest("DiskRaptor Tree Expand Collapse Stability Test", 9258, async (cdp, scanPath) => {
   await startScan(cdp, scanPath);
@@ -8,65 +8,37 @@ runTest("DiskRaptor Tree Expand Collapse Stability Test", 9258, async (cdp, scan
   await waitForStatsPopulated(cdp);
   await waitForTreeReady(cdp);
 
-  const rowsBefore = await jsExpr(cdp, `document.querySelectorAll('.tree-row').length`);
+  // The tree is virtualized (only the viewport rows are in the DOM), so the
+  // `.tree-row` count stays roughly constant. Count the tree's own visible
+  // node list instead — that reflects real expand/collapse state.
+  const rowsBefore = await jsExpr(cdp, `window.__treeView ? window.__treeView.visibleNodes.length : 0`);
   assert("Tree populated initially", rowsBefore > 0, `rows=${rowsBefore}`);
 
-  const dirNodes = await jsExpr(cdp, `
+  // Find a collapsed directory (present in visibleNodes, not yet expanded).
+  const dirIdx = await jsExpr(cdp, `
     (function() {
-      const nodes = document.querySelectorAll('.tree-row');
-      const dirs = [];
-      for (const n of nodes) {
-        const toggleText = (n.querySelector('.toggle')?.textContent || '').trim();
-        if (toggleText === '\\u25B6') dirs.push(n.dataset.index || n.dataset.idx);
+      const tv = window.__treeView;
+      const loader = window.__loader;
+      if (!tv || !loader) return -1;
+      for (const idx of tv.visibleNodes) {
+        const n = loader.getNode(idx);
+        if (!n) continue;
+        const isDir = n.node_type === 'Directory' || n.node_type === 0;
+        if (isDir && !tv.expanded.has(idx)) return idx;
       }
-      return dirs.slice(0, 5).join(',');
+      return -1;
     })()
   `);
-  assert("Tree has collapsible directory nodes", dirNodes.length > 0, `dirs=${dirNodes}`);
+  assert("Tree has collapsible directory nodes", dirIdx !== -1, `dirIdx=${dirIdx}`);
 
-  if (dirNodes) {
-    const firstDirIdx = dirNodes.split(",")[0];
-    await jsExpr(cdp, `
-      (function() {
-        const nodes = document.querySelectorAll('.tree-row');
-        for (const n of nodes) {
-          const idx = n.dataset.index || n.dataset.idx;
-          if (idx === '${firstDirIdx}') {
-            const toggle = n.querySelector('.toggle');
-            if (toggle) { toggle.click(); return 'toggled'; }
-            n.click();
-            return 'clicked';
-          }
-        }
-        return 'no-node';
-      })()
-    `);
-    await sleep(500);
+  await jsExpr(cdp, `window.__treeView.toggleExpand(${dirIdx}).then(() => 'done')`);
+  const rowsAfterExpand = await jsExpr(cdp, `window.__treeView.visibleNodes.length`);
+  assert("Tree rows change after toggling", rowsAfterExpand !== rowsBefore, `before=${rowsBefore} after=${rowsAfterExpand}`);
 
-    const rowsAfterExpand = await jsExpr(cdp, `document.querySelectorAll('.tree-row').length`);
-    assert("Tree rows change after toggling", rowsAfterExpand !== rowsBefore, `before=${rowsBefore} after=${rowsAfterExpand}`);
+  await jsExpr(cdp, `window.__treeView.toggleExpand(${dirIdx}).then(() => 'done')`);
+  const rowsAfterCollapse = await jsExpr(cdp, `window.__treeView.visibleNodes.length`);
+  assert("Tree rows restored after toggling back", rowsAfterCollapse === rowsBefore, `before=${rowsBefore} afterCollapse=${rowsAfterCollapse}`);
 
-    await jsExpr(cdp, `
-      (function() {
-        const nodes = document.querySelectorAll('.tree-row');
-        for (const n of nodes) {
-          const idx = n.dataset.index || n.dataset.idx;
-          if (idx === '${firstDirIdx}') {
-            const toggle = n.querySelector('.toggle');
-            if (toggle) { toggle.click(); return 'toggled-back'; }
-            n.click();
-            return 'clicked-back';
-          }
-        }
-        return 'no-node';
-      })()
-    `);
-    await sleep(400);
-
-    const rowsAfterCollapse = await jsExpr(cdp, `document.querySelectorAll('.tree-row').length`);
-    assert("Tree rows restored after toggling back", rowsAfterCollapse === rowsBefore, `before=${rowsBefore} afterCollapse=${rowsAfterCollapse}`);
-  }
-
-  const treeRowsFinal = await jsExpr(cdp, `document.querySelectorAll('.tree-row').length`);
+  const treeRowsFinal = await jsExpr(cdp, `window.__treeView ? window.__treeView.visibleNodes.length : 0`);
   assert("Tree still has rows after expand/collapse cycle", treeRowsFinal > 0, `rows=${treeRowsFinal}`);
 });
