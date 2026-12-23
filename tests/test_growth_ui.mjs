@@ -2,7 +2,7 @@ import { runTest, jsExpr, jsInvoke, assert, sleep, waitFor, startScan, waitForOv
 
 const hasEl = (id) => `document.getElementById('${id}') ? 'found' : 'not-found'`;
 
-runTest("DiskRaptor Growth Features UI Test", 9272, async (cdp, scanPath) => {
+runTest("DiskRaptor Growth Features UI Test", 9406, async (cdp, scanPath) => {
   // --- 8) size filter control ---
   const sizeSel = await jsExpr(cdp, hasEl("min-size-filter"));
   assert("Size filter select exists", sizeSel === "found");

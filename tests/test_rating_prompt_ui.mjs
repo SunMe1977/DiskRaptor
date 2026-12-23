@@ -3,7 +3,7 @@ import { runTest, jsExpr, assert, sleep, waitFor } from "./test_shared.mjs";
 // Rating entry point: the 5-star widget on the welcome page opens the
 // platform store page (Microsoft Store / Mac App Store) via `open_url`.
 // The old milestone-based "rate it" launch prompt no longer exists.
-runTest("DiskRaptor Rating Prompt Test", 9270, async (cdp) => {
+runTest("DiskRaptor Rating Prompt Test", 9404, async (cdp) => {
   const star = await waitFor(async () => {
     return await jsExpr(cdp, `!!document.getElementById('welcome-star-rating')`);
   }, { timeout: 15000, label: "star rating widget" });

@@ -32,7 +32,7 @@ async function waitGone(cdp, check, label) {
   return waitFor(async () => check(await snapshot(cdp)), { timeout: 8000, label });
 }
 
-runTest("DiskRaptor Trash Restore Refresh Test", 9220, async (cdp) => {
+runTest("DiskRaptor Trash Restore Refresh Test", 9400, async (cdp) => {
   let previousConfirm;
   try {
     previousConfirm = await jsInvoke(cdp, `window.__TAURI__.invoke('load_settings', {})`);

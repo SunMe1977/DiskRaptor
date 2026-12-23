@@ -27,7 +27,7 @@ async function snapshot(cdp) {
   try { return JSON.parse(raw); } catch { return {}; }
 }
 
-runTest("DiskRaptor Failed Delete Status Test", 9222, async (cdp) => {
+runTest("DiskRaptor Failed Delete Status Test", 9402, async (cdp) => {
   let previousConfirm;
   try {
     previousConfirm = await jsInvoke(cdp, `window.__TAURI__.invoke('load_settings', {})`);

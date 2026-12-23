@@ -1,6 +1,6 @@
 import { runTest, jsExpr, assert, sleep, startScan, waitForOverlay, waitForScanComplete, waitForStatsPopulated, waitForTreeReady } from "./test_shared.mjs";
 
-runTest("DiskRaptor Tree Node Selection Test", 9255, async (cdp, scanPath) => {
+runTest("DiskRaptor Tree Node Selection Test", 9403, async (cdp, scanPath) => {
   await startScan(cdp, scanPath);
   await waitForOverlay(cdp);
   const { completed } = await waitForScanComplete(cdp);

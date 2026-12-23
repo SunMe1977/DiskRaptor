@@ -1,6 +1,6 @@
 import { runTest, jsExpr, assert, clickById, sleep, waitForOverlay } from "./test_shared.mjs";
 
-runTest("DiskRaptor Drag Drop Scan Path Test", 9271, async (cdp, scanPath) => {
+runTest("DiskRaptor Drag Drop Scan Path Test", 9405, async (cdp, scanPath) => {
   const scanPathInput = await jsExpr(cdp, `document.getElementById('scan-path') ? 'found' : 'not-found'`);
   assert("Scan path input exists", scanPathInput === "found");
 
