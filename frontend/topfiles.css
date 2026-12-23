@@ -34,7 +34,8 @@
     width: 84px;
 }
 #topfiles-table thead th:nth-child(4) {
-    width: 40px;
+    width: 64px;
+    text-align: center;
 }
 
 #topfiles-table thead th {
@@ -109,6 +110,29 @@
     color: var(--accent-orange);
     text-align: right;
     font-weight: 700;
+}
+/* Action (Delete) column: keep the cell narrow but let the trash button
+   render fully instead of being clipped by the column width. */
+#topfiles-table tbody td:last-child {
+    width: 64px;
+    padding: 5px 6px;
+    text-align: center;
+}
+#topfiles-table tbody td:last-child button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 28px;
+    height: 24px;
+    padding: 0;
+    font-size: 13px;
+    line-height: 1;
+    flex-shrink: 0;
+    background: transparent;
+    border: 1px solid var(--border);
+    border-radius: 3px;
+    cursor: pointer;
+    color: var(--accent-red);
 }
 
 /* Optional size bar in top-50 */

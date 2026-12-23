@@ -27,7 +27,7 @@ class TopFilesPanel {
         '<th># <span class="sort-arrow">\u25BC</span></th>' +
         '<th>' + label("sel.name", "Name") + ' <span class="sort-arrow">\u25B2\u25BC</span></th>' +
         '<th>' + label("sel.size", "Size") + ' <span class="sort-arrow">\u25BC</span></th>' +
-        '<th style="width:40px">' + label("action.action", "Action") + "</th>";
+        '<th style="width:64px">' + label("action.action", "Action") + "</th>";
     }
   }
 
@@ -322,12 +322,10 @@ class TopFilesPanel {
       // Delete button
       if (showDelete) {
         const delTd = document.createElement("td");
-        delTd.style.width = "30px";
         delTd.style.textAlign = "center";
         const delBtn = document.createElement("button");
         delBtn.textContent = "\uD83D\uDDD1";
-        delBtn.style.cssText =
-          "padding:1px 6px;font-size:12px;background:transparent;border:1px solid var(--border);border-radius:3px;cursor:pointer";
+        delBtn.type = "button";
         delBtn.title = window.t("topfiles.move_to_trash") + (entry.path || "");
          delBtn.onclick = function (p, row) {
            const self = this;
