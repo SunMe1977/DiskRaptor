@@ -260,7 +260,7 @@ mod tests {
             if def.name != "Safari" {
                 continue;
             }
-            if let Some((_base, cookies, cache)) = browser_paths(&def) {
+            if let Some((_base, cookies, cache, _profiles)) = browser_paths(&def) {
                 assert!(!cookies.is_empty());
                 assert!(!cache.is_empty());
                 return;
