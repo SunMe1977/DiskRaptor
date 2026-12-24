@@ -24,7 +24,10 @@ runTest("DiskRaptor Tree Expand Collapse Stability Test", 9258, async (cdp, scan
         const n = loader.getNode(idx);
         if (!n) continue;
         const isDir = n.node_type === 'Directory' || n.node_type === 0;
-        if (isDir && !tv.expanded.has(idx)) return idx;
+        // Only a directory that actually has children changes the visible
+        // row count when toggled; an empty dir would keep it identical.
+        const hasChildren = ((n.dir_count || 0) + (n.file_count || 0)) > 0;
+        if (isDir && hasChildren && !tv.expanded.has(idx)) return idx;
       }
       return -1;
     })()

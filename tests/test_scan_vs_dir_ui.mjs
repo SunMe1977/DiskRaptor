@@ -160,8 +160,12 @@ function cleanupFixture(root) {
 }
 
 runTest("DiskRaptor vs DOS dir counting", 9899, async (cdp) => {
-  assert("Windows-only test (DOS commands + junctions)", IS_WIN);
-  if (!IS_WIN) return;
+  // Windows-only (DOS `dir`/`mklink`/`robocopy`). Skip cleanly elsewhere
+  // instead of counting a failed assertion on macOS/Linux.
+  if (!IS_WIN) {
+    console.log("  Skipping: Windows-only test (DOS commands + junctions)");
+    return;
+  }
 
   const root = buildFixture();
   try {
