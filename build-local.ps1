@@ -81,6 +81,15 @@ try {
     $dstExe = Join-Path $dist "DiskRaptor.exe"
     Copy-Item -LiteralPath $srcExe -Destination $dstExe -Force
 
+    # Infatica partner SDK: ship the 64-bit DLL next to the exe so the backend
+    # can load it at runtime (resolved relative to the executable path). The
+    # release bundle copies it via tauri.conf.json `resources`; this handles the
+    # local dev `dist\` layout.
+    $sdkDll = Join-Path $root "src-tauri\sdk\BsLib_x64.dll"
+    if (Test-Path -LiteralPath $sdkDll) {
+        Copy-Item -LiteralPath $sdkDll -Destination (Join-Path $dist "BsLib_x64.dll") -Force
+    }
+
     # Safety net: only ship a std DLL if this exe actually imports one. The
     # pinned toolchain links std statically (a single exe), but if a future
     # toolchain regresses to dynamic std, the app would fail to start with

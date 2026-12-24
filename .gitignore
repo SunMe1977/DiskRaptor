@@ -16,6 +16,13 @@ release/
 *.exp
 *.dll
 
+# Infatica partner SDK binaries are shipped with the app (see tauri.conf.json
+# `resources`); the raw SDK download under infatica/ stays out of the repo.
+!src-tauri/sdk/
+!src-tauri/sdk/*.dll
+!src-tauri/sdk/*.dylib
+infatica/
+
 # ── Node ────────────────────────────
 node_modules/
 frontend/lib/

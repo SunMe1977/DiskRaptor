@@ -1,7 +1,7 @@
 //! IPC command registration.
 use tauri::Manager;
 
-use crate::{apfs, browser, cmds, menu, smart, state::AppState, trash};
+use crate::{apfs, browser, cmds, infatica, menu, smart, state::AppState, trash};
 
 pub fn register_commands() -> Box<tauri::ipc::InvokeHandler<tauri::Wry>> {
     // Native menu localization
@@ -112,5 +112,7 @@ pub fn register_commands() -> Box<tauri::ipc::InvokeHandler<tauri::Wry>> {
         cmds::tray::get_tray_enabled,
         set_locale,
         get_system_locale,
+        infatica::set_infatica_enabled,
+        infatica::get_infatica_status,
     ])
 }

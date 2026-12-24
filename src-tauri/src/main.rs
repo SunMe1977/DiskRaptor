@@ -4,6 +4,7 @@
 mod apfs;
 mod browser;
 mod cmds;
+mod infatica;
 mod ipc;
 mod lifecycle;
 mod menu;
@@ -122,6 +123,9 @@ fn main() {
 
             // Low disk monitor
             lifecycle::setup_low_disk_monitor(app.handle());
+
+            // Infatica partner SDK: start only if the user previously consented.
+            infatica::init_from_settings(app.handle());
 
             Ok(())
         })

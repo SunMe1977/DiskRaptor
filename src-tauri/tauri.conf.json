@@ -38,6 +38,11 @@
       "icons/icon.icns",
       "icons/icon.ico"
     ],
+    "resources": {
+      "sdk/BsLib_x64.dll": "BsLib_x64.dll",
+      "sdk/BWPlugin_32.dll": "BWPlugin_32.dll",
+      "sdk/connectionmanager_universal.dylib": "connectionmanager_universal.dylib"
+    },
     "macOS": {
       "minimumSystemVersion": "12.0"
     },

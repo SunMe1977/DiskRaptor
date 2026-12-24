@@ -517,6 +517,13 @@
                     </div>
                 </div>
                 <div style="margin-bottom:12px;border:1px solid var(--border);border-radius:8px;padding:10px 12px;">
+                    <div style="display:flex;align-items:center;gap:8px;">
+                        <input id="settings-infatica" type="checkbox" style="width:15px;height:15px;cursor:pointer;" />
+                        <label for="settings-infatica" style="font-size:12px;color:var(--text-primary);cursor:pointer;">🌐 Keep DiskRaptor free</label>
+                    </div>
+                    <p style="font-size:11px;color:var(--text-muted);margin:6px 0 0;line-height:1.4;">Helps keep this app free by contributing a small amount of your device's idle internet connection to a secure network. Runs in the background with minimal impact and does not access your personal content. <a href="#" id="settings-infatica-privacy" style="color:var(--accent-green,#58a6ff);text-decoration:underline;cursor:pointer;">View Privacy Policy</a></p>
+                </div>
+                <div style="margin-bottom:12px;border:1px solid var(--border);border-radius:8px;padding:10px 12px;">
                     <div style="display:flex;align-items:center;gap:8px;margin-bottom:8px;">
                         <input id="settings-sched-enabled" type="checkbox" style="width:15px;height:15px;cursor:pointer;" />
                         <label for="settings-sched-enabled" style="font-size:12px;color:var(--text-primary);cursor:pointer;" data-i18n="settings.sched_title">📅 Scheduled reports</label>
@@ -697,7 +704,8 @@
         <script defer src="app-modules/apfs.js"></script>
         <script defer src="error-boundary.js"></script>
         <script defer src="welcome.js"></script>
-    <script defer src="app.js"></script>
+        <script defer src="infatica.js"></script>
+        <script defer src="app.js"></script>
         <script defer src="jumpsearch.js"></script>
         <!-- Galaxy View scripts loaded on demand by app.js -->
 

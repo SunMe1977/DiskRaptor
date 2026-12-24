@@ -3,6 +3,7 @@
 pub mod apfs;
 pub mod browser;
 pub mod cmds;
+pub mod infatica;
 pub mod ipc;
 pub mod lifecycle;
 pub mod log;

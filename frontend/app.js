@@ -2055,6 +2055,9 @@ const current = _currentVersion || "0.0.0";
       showWelcome: showWelcome,
     });
 
+    // -- Infatica partner SDK consent (first launch) ------
+    if (window.app.initInfatica) window.app.initInfatica();
+
     console.debug("DiskRaptor ready.");
   }
 

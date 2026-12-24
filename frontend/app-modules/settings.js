@@ -167,6 +167,28 @@ window.app.initSettings = function (config) {
             .catch(function () {});
         }
 
+        // Infatica "keep free" toggle + privacy link.
+        const infaticaEl = document.getElementById("settings-infatica");
+        if (infaticaEl) {
+          window.__TAURI__
+            .invoke("load_settings", {})
+            .then(function (s) {
+              if (s && typeof s.infatica_sdk_enabled === "boolean") {
+                infaticaEl.checked = s.infatica_sdk_enabled;
+              }
+            })
+            .catch(function () {});
+        }
+        const infaticaPrivacy = document.getElementById("settings-infatica-privacy");
+        if (infaticaPrivacy) {
+          infaticaPrivacy.addEventListener("click", function (e) {
+            e.preventDefault();
+            window.__TAURI__
+              .invoke("open_url", { url: "https://infatica-sdk.io/uploads/privacy-policy.pdf" })
+              .catch(function () {});
+          });
+        }
+
         // Diagram default: load saved mode into the dropdown.
         const diagramEl = document.getElementById("settings-diagram");
         if (diagramEl) {
@@ -247,6 +269,13 @@ window.app.initSettings = function (config) {
             if (disableTrayEl) {
               window.__TAURI__
                 .invoke("set_tray_enabled", { enabled: !disableTray })
+                .catch(function (e) {
+                  window.showToast(__t("toast.failed").replace("{err}", e && e.message ? e.message : e), "error");
+                });
+            }
+            if (infaticaEl) {
+              window.__TAURI__
+                .invoke("set_infatica_enabled", { enabled: infaticaEl.checked })
                 .catch(function (e) {
                   window.showToast(__t("toast.failed").replace("{err}", e && e.message ? e.message : e), "error");
                 });

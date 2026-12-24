@@ -86,6 +86,8 @@ http = { version = "1", optional = true }
 tracing = { version = "0.1", features = ["std"] }
 tracing-subscriber = { version = "0.3", features = ["env-filter", "fmt", "json"] }
 tracing-appender = "0.2"
+# Infatica partner SDK: dynamic library loading (Windows DLL / macOS dylib).
+libloading = { version = "0.9", features = ["std"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 libc = "0.2"
