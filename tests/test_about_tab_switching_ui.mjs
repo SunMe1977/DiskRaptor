@@ -16,7 +16,7 @@ runTest("DiskRaptor About Tab Switching Test", 9262, async (cdp, scanPath) => {
   const aboutOverlay = await jsExpr(cdp, `document.getElementById('about-overlay') ? 'found' : 'not-found'`);
   assert("About overlay opens", aboutOverlay === "found");
 
-  const aboutVisible = await jsExpr(cdp, `document.getElementById('about-overlay')?.style.display !== 'none'`);
+  const aboutVisible = await jsExpr(cdp, `document.getElementById('about-overlay')?.classList.contains('active')`);
   assert("About overlay is visible", aboutVisible === true);
 
   const aboutTab = await jsExpr(cdp, `document.querySelector('.about-tab[data-tab="about"]') ? 'found' : 'not-found'`);
@@ -46,6 +46,6 @@ runTest("DiskRaptor About Tab Switching Test", 9262, async (cdp, scanPath) => {
   await jsExpr(cdp, `document.getElementById('btn-about-close')?.dispatchEvent(new MouseEvent('click', {bubbles:true, cancelable:true})); 'about close clicked'`);
   await sleep(300);
 
-  const aboutClosed = await jsExpr(cdp, `document.getElementById('about-overlay')?.style.display === 'none'`);
+  const aboutClosed = await jsExpr(cdp, `document.getElementById('about-overlay')?.classList.contains('active') === false`);
   assert("About overlay closes", aboutClosed === true);
 });

@@ -23,7 +23,7 @@ runTest("DiskRaptor Clear Scan Test", 9508, async (cdp, scanPath) => {
   await sleep(500);
 
   const statsFilesAfter = await jsExpr(cdp, `document.getElementById('stat-files')?.textContent || '0'`);
-  assert("Stats files reset after clear", statsFilesAfter === '-' || statsFilesAfter === '0' || statsFilesAfter === '', `files=${statsFilesAfter}`);
+  assert("Stats files reset after clear", statsFilesAfter === '-' || statsFilesAfter === '\u2014' || statsFilesAfter === '0' || statsFilesAfter === '', `files=${statsFilesAfter}`);
 
   const treeRowsAfter = await jsExpr(cdp, `document.querySelectorAll('.tree-row').length`);
   assert("Tree cleared after clear scan", treeRowsAfter === 0 || treeRowsAfter < treeRowsBefore, `before=${treeRowsBefore} after=${treeRowsAfter}`);

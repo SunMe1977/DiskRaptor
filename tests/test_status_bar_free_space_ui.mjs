@@ -13,8 +13,8 @@ runTest("DiskRaptor Status Bar Free Space Test", 9502, async (cdp, scanPath) => 
   const statusText = await jsExpr(cdp, `document.querySelector('.status-bar')?.textContent || ''`);
   assert("Status bar has text content", statusText.length > 0, `text=${statusText}`);
 
-  const hasComplete = statusText.includes('Complete') || statusText.includes('complete') || statusText.includes('Ready');
-  assert("Status bar shows completion state", hasComplete === true, `status=${statusText}`);
+  const hasTreeStatus = statusText.includes('Root') || statusText.includes('items') || statusText.includes('shown');
+  assert("Status bar shows tree status", hasTreeStatus === true, `status=${statusText}`);
 
   const hasFreeSpace = statusText.includes('Free:') || statusText.includes('free');
   assert("Status bar shows free space info", hasFreeSpace === true, `status=${statusText}`);

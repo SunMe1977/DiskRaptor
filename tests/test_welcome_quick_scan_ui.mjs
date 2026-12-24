@@ -21,6 +21,6 @@ runTest("DiskRaptor Welcome Quick Scan Test", 9261, async (cdp, scanPath) => {
 
   await waitForStatsPopulated(cdp);
 
-  const welcomeHidden = await jsExpr(cdp, `document.getElementById('welcome-placeholder')?.style.display === 'none' || !document.getElementById('welcome-placeholder')`);
+  const welcomeHidden = await jsExpr(cdp, `document.getElementById('welcome-placeholder')?.classList.contains('hidden') === true`);
   assert("Welcome hidden after scan", welcomeHidden === true);
 });

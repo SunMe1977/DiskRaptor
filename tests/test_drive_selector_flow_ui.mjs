@@ -22,9 +22,9 @@ runTest("DiskRaptor Drive Selector Flow Test", 9500, async (cdp, scanPath) => {
   const driveItems = await jsExpr(cdp, `document.querySelectorAll('#drive-menu .drive-item').length`);
   assert("Drive menu has items", driveItems > 0, `items=${driveItems}`);
 
-  await jsExpr(cdp, `document.dispatchEvent(new KeyboardEvent('keydown', {key:'Escape', bubbles:true})); 'esc'`);
+  await jsExpr(cdp, `document.body.dispatchEvent(new MouseEvent('click', {bubbles:true})); 'outside click'`);
   await sleep(200);
 
   const menuClosed = await jsExpr(cdp, `!document.getElementById('drive-menu') || !document.getElementById('drive-menu').classList.contains('active')`);
-  assert("Drive menu closes on Escape", menuClosed === true);
+  assert("Drive menu closes on outside click", menuClosed === true);
 });

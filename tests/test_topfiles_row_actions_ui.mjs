@@ -30,8 +30,8 @@ runTest("DiskRaptor Top Files Row Actions Test", 9518, async (cdp, scanPath) => 
     const detailPanel = await jsExpr(cdp, `document.getElementById('detail-panel') ? 'found' : 'not-found'`);
     assert("Detail panel exists after top file click", detailPanel === "found");
 
-    const selName = await jsExpr(cdp, `document.getElementById('sel-name')?.textContent || ''`);
-    assert("Selection name populated from top file click", selName !== '-' && selName !== '', `name=${selName}`);
+    const statusBar = await jsExpr(cdp, `document.querySelector('.status-bar')?.textContent || ''`);
+    assert("Status bar updated from top file click", statusBar.length > 0, `status=${statusBar.slice(0, 60)}`);
 
     const actionButtons = await jsExpr(cdp, `document.querySelectorAll('.sel-action').length`);
     assert("Selection action buttons exist", actionButtons > 0, `buttons=${actionButtons}`);

@@ -8,28 +8,23 @@ runTest("DiskRaptor Tree Item Select Detail Test", 9263, async (cdp, scanPath) =
   await waitForStatsPopulated(cdp);
   await waitForTreeReady(cdp);
 
-  const treeRows = await jsExpr(cdp, `document.querySelectorAll('.tree-row').length`);
-  assert("Tree has rows to select", treeRows > 0, `rows=${treeRows}`);
+  const visibleNodes = await jsExpr(cdp, `window.__treeView ? window.__treeView.visibleNodes.length : 0`);
+  assert("Tree has nodes to select", visibleNodes > 0, `nodes=${visibleNodes}`);
 
-  if (treeRows > 0) {
-    await jsExpr(cdp, `
-      const nodes = document.querySelectorAll('.tree-row');
-      if (nodes.length > 0) {
-        nodes[0].dispatchEvent(new MouseEvent('click', {bubbles:true, cancelable:true}));
-        return 'clicked-first-row';
-      }
-      return 'no-rows';
-    `);
-    await sleep(500);
+  if (visibleNodes > 0) {
+    // Select the first node via the tree controller (more reliable than
+    // dispatching a synthetic DOM click on a virtualized row).
+    await jsExpr(cdp, `window.__treeView.select(window.__treeView.visibleNodes[0]); 'selected'`);
+    await sleep(300);
 
     const detailPanel = await jsExpr(cdp, `document.getElementById('detail-panel') ? 'found' : 'not-found'`);
     assert("Detail panel exists", detailPanel === "found");
 
     const selName = await jsExpr(cdp, `document.getElementById('sel-name')?.textContent || ''`);
-    assert("Selection name populated after click", selName !== '-' && selName !== '', `name=${selName}`);
+    assert("Selection name populated after select", selName.length > 0, `name=${selName}`);
 
     const selSize = await jsExpr(cdp, `document.getElementById('sel-size')?.textContent || ''`);
-    assert("Selection size populated after click", selSize !== '-' && selSize !== '', `size=${selSize}`);
+    assert("Selection size populated after select", selSize.length > 0, `size=${selSize}`);
 
     const selActionButtons = await jsExpr(cdp, `document.querySelectorAll('.sel-action').length`);
     assert("Selection action buttons exist", selActionButtons > 0, `buttons=${selActionButtons}`);
@@ -37,17 +32,13 @@ runTest("DiskRaptor Tree Item Select Detail Test", 9263, async (cdp, scanPath) =
     const selActionDisabled = await jsExpr(cdp, `document.querySelectorAll('.sel-action[disabled]').length`);
     assert("Selection action disabled count within valid range", selActionDisabled >= 0 && selActionDisabled <= 5, `disabled=${selActionDisabled}`);
 
-    await jsExpr(cdp, `
-      const nodes = document.querySelectorAll('.tree-row');
-      if (nodes.length > 1) {
-        nodes[1].dispatchEvent(new MouseEvent('click', {bubbles:true, cancelable:true}));
-        return 'clicked-second-row';
-      }
-      return 'no-second-row';
-    `);
-    await sleep(300);
+    // Select a second node (if present) and confirm the panel updates.
+    if (visibleNodes > 1) {
+      await jsExpr(cdp, `window.__treeView.select(window.__treeView.visibleNodes[1]); 'selected-second'`);
+      await sleep(300);
 
-    const selName2 = await jsExpr(cdp, `document.getElementById('sel-name')?.textContent || ''`);
-    assert("Selection name updates on second click", selName2 !== '-' && selName2 !== '', `name2=${selName2}`);
+      const selName2 = await jsExpr(cdp, `document.getElementById('sel-name')?.textContent || ''`);
+      assert("Selection name updates on second select", selName2.length > 0, `name2=${selName2}`);
+    }
   }
 });

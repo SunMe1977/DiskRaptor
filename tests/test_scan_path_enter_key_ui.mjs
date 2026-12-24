@@ -3,6 +3,8 @@ import { runTest, jsExpr, assert, startScan, waitForOverlay, waitForScanComplete
 runTest("DiskRaptor Scan Path Enter Key Test", 9505, async (cdp, scanPath) => {
   await startScan(cdp, scanPath);
   await waitForOverlay(cdp);
+  const { completed: firstCompleted } = await waitForScanComplete(cdp);
+  assert("Initial scan completed", firstCompleted === true);
 
   const scanPathInput = await jsExpr(cdp, `document.getElementById('scan-path') ? 'found' : 'not-found'`);
   assert("Scan path input exists", scanPathInput === "found");
