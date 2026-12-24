@@ -9,7 +9,7 @@
 
 use std::ffi::c_char;
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicPtr, Ordering};
 use std::sync::{Mutex, OnceLock};
 use tauri::Manager;
 use tracing::{info, warn};
@@ -30,13 +30,26 @@ static LIBRARY: OnceLock<Mutex<Option<libloading::Library>>> = OnceLock::new();
 /// Whether the SDK is currently running.
 static RUNNING: AtomicBool = AtomicBool::new(false);
 
-/// The partner id as a stable, NUL-terminated C string pointer. Leaked once
-/// and reused, so it stays valid for the process lifetime (the SDK signature
-/// takes a mutable `char*`, so we hand it a stable buffer).
+/// The partner id as a stable, NUL-terminated, mutable C string pointer.
+/// Leaked once and reused for the process lifetime, matching the SDK's `char*`
+/// (non-const) parameter type.
 fn partner_id_ptr() -> *mut c_char {
-    static ID: OnceLock<std::ffi::CString> = OnceLock::new();
-    ID.get_or_init(|| std::ffi::CString::new(PARTNER_ID).expect("partner id has no NUL"))
-        .as_ptr() as *mut c_char
+    static ID: AtomicPtr<c_char> = AtomicPtr::new(std::ptr::null_mut());
+    let existing = ID.load(Ordering::SeqCst);
+    if !existing.is_null() {
+        return existing;
+    }
+    let leaked = std::ffi::CString::new(PARTNER_ID)
+        .expect("partner id has no NUL")
+        .into_raw();
+    match ID.compare_exchange(std::ptr::null_mut(), leaked, Ordering::SeqCst, Ordering::SeqCst) {
+        Ok(_) => leaked,
+        Err(actual) => {
+            // Another thread won the race; free our allocation and use theirs.
+            unsafe { drop(std::ffi::CString::from_raw(leaked)) };
+            actual
+        }
+    }
 }
 
 /// True on platforms that ship the SDK (Windows and macOS).
