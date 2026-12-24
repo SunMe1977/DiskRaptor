@@ -216,6 +216,14 @@ async fn handle_ws(
                                 if value.is_null() {
                                     value = serde_json::json!({"type": "undefined"});
                                 }
+                            } else {
+                                // Non-awaited evaluate: fire-and-forget, like the
+                                // original behaviour (the jsInvoke helper arms an
+                                // async expression this way and polls a window
+                                // key afterwards).
+                                if let Some(w) = app.get_webview_window("main") {
+                                    let _ = w.eval(&ejs).ok();
+                                }
                             }
                             serde_json::json!({"result": value})
                         }
