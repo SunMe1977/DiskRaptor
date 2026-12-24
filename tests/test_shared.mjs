@@ -407,6 +407,23 @@ export async function cleanup(cdp, exitCode = 0, child = null) {
   }
 }
 
+// A deterministic, non-empty scan target. The default /tmp is a live, shared
+// directory that can be empty (mostly sockets) on a fresh CI runner, leaving
+// nothing for stats/tree assertions to find. A fixture guarantees files + dirs.
+function makeScanFixture() {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "dr-scan-fixture-"));
+  fs.mkdirSync(path.join(root, "subdir"), { recursive: true });
+  fs.writeFileSync(path.join(root, "a.txt"), "a".repeat(1024));
+  fs.writeFileSync(path.join(root, "b.txt"), "b".repeat(2048));
+  fs.writeFileSync(path.join(root, "subdir", "c.txt"), "c".repeat(3072));
+  return root;
+}
+
+function removeScanFixture(explicitScanPath, scanPath) {
+  if (explicitScanPath) return;
+  try { fs.rmSync(scanPath, { recursive: true, force: true }); } catch { /* best-effort */ }
+}
+
 export async function runTest(name, port, fn) {
   console.log(`\n${"=".repeat(40)}`);
   console.log(` ${name}`);
@@ -415,7 +432,8 @@ export async function runTest(name, port, fn) {
   if (!NO_KILL) killAll();
 
   const cdpPort = port || parseInt(process.env.DISKraptor_TEST_PORT) || DEFAULT_CDP_PORT + Math.floor(Math.random() * 100);
-  const scanPath = process.argv[2] || DEFAULT_SCAN_PATH;
+  const explicitScanPath = process.argv[2];
+  const scanPath = explicitScanPath || makeScanFixture();
 
   let child = null;
   try {
@@ -425,6 +443,7 @@ export async function runTest(name, port, fn) {
     await fn(cdp, scanPath);
     const { passed, failed } = getAssertCounts();
     console.log(`\n  Passed: ${passed}  Failed: ${failed}`);
+    removeScanFixture(explicitScanPath, scanPath);
     if (failed > 0) {
       console.log("  ✗ FAIL");
       await cleanup(cdp, 1, child);
@@ -434,6 +453,7 @@ export async function runTest(name, port, fn) {
     }
   } catch (err) {
     console.error(`\nError: ${err.message}`);
+    removeScanFixture(explicitScanPath, scanPath);
     if (NO_KILL) { killChild(child); process.exit(1); }
     killAll();
     process.exit(1);

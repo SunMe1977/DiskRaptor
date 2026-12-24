@@ -37,16 +37,24 @@ runTest("DiskRaptor Downloads Cleanup Test", 9230, async (cdp) => {
   // Test scan commands first (while files exist)
   console.log("\n  Testing scan commands...");
   const scanResult = await jsInvokeSafe(cdp, `window.__TAURI__.invoke('start_scan', ${JSON.stringify({path: tmpDir, follow_symlinks: false, timeout_secs: 30})})`);
-  assert("start_scan returns status", scanResult && scanResult.status === "started", `${JSON.stringify(scanResult)}`);
+  assert("start_scan returns status", scanResult && scanResult.status === "started", `${JSON.stringify(scanResult ?? null)}`);
 
-  await sleep(5000);
+  // Poll for the scan to finish instead of a fixed sleep: the scan is slower
+  // on CI runners, so a fixed 5s sleep races it and a lost result crashes the
+  // subsequent JSON.stringify(...).slice calls.
+  let scanDone = false;
+  for (let i = 0; i < 100; i++) {
+    await sleep(200);
+    const p = await jsInvokeSafe(cdp, "window.__TAURI__.invoke('get_scan_progress', {})");
+    if (p && p.phase === 3) { scanDone = true; break; }
+  }
   const progress = await jsInvokeSafe(cdp, "window.__TAURI__.invoke('get_scan_progress', {})");
-  assert("get_scan_progress returns data", progress && (progress.files_found > 0 || progress.phase === 3), `${JSON.stringify(progress).slice(0, 100)}`);
-  console.log(`  Scan progress: ${JSON.stringify(progress).slice(0, 120)}`);
+  assert("get_scan_progress returns data", scanDone && progress && (progress.files_found > 0 || progress.phase === 3), `${JSON.stringify(progress ?? null).slice(0, 100)}`);
+  console.log(`  Scan progress: ${JSON.stringify(progress ?? null).slice(0, 120)}`);
 
   const result = await jsInvokeSafe(cdp, "window.__TAURI__.invoke('get_scan_result', {})");
-  assert("get_scan_result returns stats", result && result.stats, `${JSON.stringify(result).slice(0, 100)}`);
-  console.log(`  Scan result: ${JSON.stringify(result?.stats).slice(0, 150)}`);
+  assert("get_scan_result returns stats", result && result.stats, `${JSON.stringify(result ?? null).slice(0, 100)}`);
+  console.log(`  Scan result: ${JSON.stringify(result?.stats ?? null).slice(0, 150)}`);
 
   const stats = await jsInvokeSafe(cdp, "window.__TAURI__.invoke('get_stats', {})");
   assert("get_stats returns data", stats && stats.total_files > 0, `files=${stats?.total_files}`);
@@ -70,7 +78,7 @@ runTest("DiskRaptor Downloads Cleanup Test", 9230, async (cdp) => {
   const saved = await jsInvokeSafe(cdp, `window.__TAURI__.invoke('save_settings', ${JSON.stringify({ settings: testSettings })})`);
   assert("save_settings succeeds", saved === undefined || saved === null || saved.success !== false, `${JSON.stringify(saved)}`);
   const loaded = await jsInvokeSafe(cdp, "window.__TAURI__.invoke('load_settings', {})");
-  assert("save/load settings", loaded && loaded.theme === "dark", `${JSON.stringify(loaded).slice(0, 120)}`);
+  assert("save/load settings", loaded && loaded.theme === "dark", `${JSON.stringify(loaded ?? null).slice(0, 120)}`);
   const restore = {
     settings: {
       theme: original && original.theme,
