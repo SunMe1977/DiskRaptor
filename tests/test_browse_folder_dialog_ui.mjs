@@ -1,9 +1,6 @@
-import { runTest, jsExpr, assert, startScan, waitForOverlay, sleep } from "./test_shared.mjs";
+import { runTest, jsExpr, assert, sleep } from "./test_shared.mjs";
 
-runTest("DiskRaptor Browse Folder Dialog Test", 9506, async (cdp, scanPath) => {
-  await startScan(cdp, scanPath);
-  await waitForOverlay(cdp);
-
+runTest("DiskRaptor Browse Folder Dialog Test", 9506, async (cdp) => {
   const btnBrowse = await jsExpr(cdp, `document.getElementById('btn-browse') ? 'found' : 'not-found'`);
   assert("Browse button exists", btnBrowse === "found");
 
@@ -15,6 +12,6 @@ runTest("DiskRaptor Browse Folder Dialog Test", 9506, async (cdp, scanPath) => {
   await jsExpr(cdp, `document.getElementById('btn-browse')?.dispatchEvent(new MouseEvent('click', {bubbles:true, cancelable:true})); 'browse clicked'`);
   await sleep(1000);
 
-  const scanBtnEnabled = await jsExpr(cdp, `!document.getElementById('btn-scan').disabled`);
-  console.log(`  Scan button enabled after browse: ${scanBtnEnabled}`);
+  const scanBtn = await jsExpr(cdp, `document.getElementById('btn-scan') ? 'found' : 'not-found'`);
+  assert("App still responsive after browse", scanBtn === "found");
 });
