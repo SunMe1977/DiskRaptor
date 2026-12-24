@@ -248,20 +248,11 @@ export async function launchAndConnect(port = DEFAULT_CDP_PORT, scanPath = DEFAU
   // evaluate fired mid-navigation is silently lost (no POST ever arrives)
   // and wedges the serial server loop. Bounded + best-effort — the tests
   // have their own waits, this just avoids the startup race.
-  // In Tauri mode the test server's bootstrap injects a fake `scan-path` into
-  // about:blank *before* the real frontend navigates in, so waiting on
-  // `scan-path` alone hands back a page that is still mid-navigation (the
-  // first evaluate then gets lost → "Bridge present -- undefined"). Wait for
-  // `__TAURI__` instead: it only exists once Tauri's preload has run on the
-  // real frontend page.
-  const readyDeadline = Date.now() + 60000;
-  const readyExpr = isTauri
-    ? `document.readyState === 'complete' && typeof window.__TAURI__ !== 'undefined' && typeof window.__TAURI__.invoke === 'function'`
-    : `document.readyState === 'complete' && !!document.getElementById('scan-path')`;
+  const readyDeadline = Date.now() + 20000;
   for (;;) {
     try {
       const ready = await cdp.send("Runtime.evaluate", {
-        expression: readyExpr,
+        expression: `document.readyState === 'complete' && !!document.getElementById('scan-path')`,
         returnByValue: true,
         awaitPromise: true,
       });
