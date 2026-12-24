@@ -174,37 +174,44 @@ async fn handle_ws(
                                     .unwrap_or(false);
                             let cdp_id = format!("__cdp_{}", id);
 
-                            if let Some(w) = app.get_webview_window("main") {
-                                // NOTE: `undefined` has no JSON encoding, so it
-                                // is sent as an explicit marker (handled in
-                                // parse_cdp_value). Without this the POST would
-                                // omit `value` and never resolve.
-                                //
-                                // The wrapper is async and `await`s the eval
-                                // result: `Runtime.evaluate` with
-                                // `awaitPromise: true` must resolve Promises
-                                // (async IIFEs used throughout the tests would
-                                // otherwise serialize as `{}`).
-                                let ejs = format!(
-                                    "(async()=>{{try{{var r=await eval({});var s=(typeof r==='undefined')?'__undefined__':JSON.stringify(r);var x=new XMLHttpRequest();x.open('POST','http://127.0.0.1:{}/cdp_result',true);x.setRequestHeader('Content-Type','text/plain');x.send(JSON.stringify({{id:'{}',value:s}}));}}catch(e){{}}}})();",
-                                    serde_json::Value::String(expr.to_string()), _cdp_port, cdp_id
-                                );
-                                let _ = w.eval(&ejs).ok();
-                            }
+                            // NOTE: `undefined` has no JSON encoding, so it is
+                            // sent as an explicit marker (handled in
+                            // parse_cdp_value). Without this the POST would omit
+                            // `value` and never resolve.
+                            //
+                            // The wrapper is async and `await`s the eval result:
+                            // `Runtime.evaluate` with `awaitPromise: true` must
+                            // resolve Promises (async IIFEs used throughout the
+                            // tests would otherwise serialize as `{}`).
+                            let ejs = format!(
+                                "(async()=>{{try{{var r=await eval({});var s=(typeof r==='undefined')?'__undefined__':JSON.stringify(r);var x=new XMLHttpRequest();x.open('POST','http://127.0.0.1:{}/cdp_result',true);x.setRequestHeader('Content-Type','text/plain');x.send(JSON.stringify({{id:'{}',value:s}}));}}catch(e){{}}}})();",
+                                serde_json::Value::String(expr.to_string()), _cdp_port, cdp_id
+                            );
 
                             let mut value = serde_json::Value::Null;
                             if await_promise {
-                                // Bounded wait for the page-side XHR POST. Kept
-                                // short on purpose: a lost POST (eval fired
-                                // mid-navigation) must fail fast so the client
-                                // can retry on the loaded page instead of
-                                // wedging the serial WS loop for 30 s.
-                                for _ in 0..150 {
-                                    if let Some(v) = get_cdp_result(&cdp_id) {
-                                        value = parse_cdp_value(&v);
+                                // Re-inject the eval periodically: on slow
+                                // WebKitGTK/WKWebView startups the first
+                                // injection is lost mid-navigation (the frontend
+                                // is still loading), so retry until the page-side
+                                // XHR POST arrives. A lost injection carries no
+                                // side effect (it runs on the discarded
+                                // about:blank page), so re-injecting is safe.
+                                for _attempt in 0..25 {
+                                    if let Some(w) = app.get_webview_window("main") {
+                                        let _ = w.eval(&ejs).ok();
+                                    }
+                                    for _poll in 0..10 {
+                                        if let Some(v) = get_cdp_result(&cdp_id) {
+                                            value = parse_cdp_value(&v);
+                                            break;
+                                        }
+                                        tokio::time::sleep(std::time::Duration::from_millis(100))
+                                            .await;
+                                    }
+                                    if !value.is_null() {
                                         break;
                                     }
-                                    tokio::time::sleep(std::time::Duration::from_millis(100)).await;
                                 }
                                 if value.is_null() {
                                     value = serde_json::json!({"type": "undefined"});
