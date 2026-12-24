@@ -7,7 +7,7 @@
 //! (see the frontend consent dialog on first launch), and it can be disabled
 //! at any time from Settings.
 
-use std::ffi::{c_char, c_int};
+use std::ffi::c_char;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, OnceLock};
@@ -171,7 +171,7 @@ fn call_start(lib: &libloading::Library) -> bool {
 
 #[cfg(target_os = "windows")]
 fn call_stop(lib: &libloading::Library) {
-    type StopFn = unsafe extern "C" fn() -> c_int;
+    type StopFn = unsafe extern "C" fn() -> std::ffi::c_int;
     if let Ok(stop) = unsafe { lib.get::<StopFn>(b"LibStop") } {
         unsafe { stop() };
     }
