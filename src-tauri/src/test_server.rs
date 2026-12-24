@@ -185,9 +185,16 @@ async fn handle_ws(
                                 // `awaitPromise: true` must resolve Promises
                                 // (async IIFEs used throughout the tests would
                                 // otherwise serialize as `{}`).
+                                //
+                                // The `eval` inside the wrapper is subject to the
+                                // page's CSP `script-src`, so the build CSP must
+                                // allow `'unsafe-eval'` (see tauri.conf.json). A
+                                // thrown expression is reported back as `__err:`
+                                // so the test fails fast instead of burning the
+                                // full poll timeout.
                                 let ejs = format!(
-                                    "(async()=>{{try{{var r=await eval({});var s=(typeof r==='undefined')?'__undefined__':JSON.stringify(r);var x=new XMLHttpRequest();x.open('POST','http://127.0.0.1:{}/cdp_result',true);x.setRequestHeader('Content-Type','text/plain');x.send(JSON.stringify({{id:'{}',value:s}}));}}catch(e){{}}}})();",
-                                    serde_json::Value::String(expr.to_string()), _cdp_port, cdp_id
+                                    "(async()=>{{try{{var r=await eval({});var s=(typeof r==='undefined')?'__undefined__':JSON.stringify(r);var x=new XMLHttpRequest();x.open('POST','http://127.0.0.1:{}/cdp_result',true);x.setRequestHeader('Content-Type','text/plain');x.send(JSON.stringify({{id:'{}',value:s}}));}}catch(e){{var z=new XMLHttpRequest();z.open('POST','http://127.0.0.1:{}/cdp_result',true);z.setRequestHeader('Content-Type','text/plain');z.send(JSON.stringify({{id:'{}',value:'__err:'+String(e&&e.message||e)}}));}}}})();",
+                                    serde_json::Value::String(expr.to_string()), _cdp_port, cdp_id, _cdp_port, cdp_id
                                 );
                                 let _ = w.eval(&ejs).ok();
                             }
