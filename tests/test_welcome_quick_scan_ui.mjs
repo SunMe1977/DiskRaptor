@@ -1,9 +1,6 @@
-import { runTest, jsExpr, assert, startScan, waitForOverlay, waitForScanComplete, waitForStatsPopulated, sleep } from "./test_shared.mjs";
+import { runTest, jsExpr, assert, waitForOverlay, waitForScanComplete, waitForStatsPopulated, sleep } from "./test_shared.mjs";
 
-runTest("DiskRaptor Welcome Quick Scan Test", 9261, async (cdp, scanPath) => {
-  await startScan(cdp, scanPath);
-  await waitForOverlay(cdp);
-
+runTest("DiskRaptor Welcome Quick Scan Test", 9261, async (cdp) => {
   const welcomePlaceholder = await jsExpr(cdp, `document.getElementById('welcome-placeholder') ? 'found' : 'not-found'`);
   assert("Welcome placeholder exists", welcomePlaceholder === "found");
 
