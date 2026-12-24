@@ -238,6 +238,10 @@ resetAllState(
                   selTheme.value = s.theme;
                 if (selLang && s.language)
                   selLang.value = s.language;
+                // The Infatica consent dialog can change this toggle outside the
+                // settings panel, so refresh it each time the panel opens.
+                const infaticaEl = document.getElementById("settings-infatica");
+                if (infaticaEl) infaticaEl.checked = s.infatica_sdk_enabled === true;
               }
             })
             .catch(function () {});
