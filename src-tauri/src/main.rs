@@ -7,6 +7,7 @@ mod cmds;
 mod infatica;
 mod ipc;
 mod lifecycle;
+mod log;
 mod menu;
 mod menu_i18n;
 mod proc;
@@ -66,6 +67,11 @@ pub(crate) use cmds::{
 // -- Main -------------------------------------------------------------------
 
 fn main() {
+    // Initialize the tracing subscriber (console + rotating file) so the
+    // app's `tracing::{info,error,warn,debug}` macros actually emit output —
+    // without a subscriber they are silently compiled out in release builds.
+    let _ = log::init();
+
     if lifecycle::is_second_instance() {
         lifecycle::focus_existing_and_exit();
     }

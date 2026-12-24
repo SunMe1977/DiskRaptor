@@ -288,3 +288,65 @@ pub fn get_infatica_status() -> crate::JsonResult {
         "running": RUNNING.load(Ordering::SeqCst),
     }))
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn partner_id_is_platform_appropriate() {
+        #[cfg(target_os = "windows")]
+        assert_eq!(PARTNER_ID, "DSKR_win");
+        #[cfg(target_os = "macos")]
+        assert_eq!(PARTNER_ID, "DSKR_macOS");
+        #[cfg(not(any(target_os = "windows", target_os = "macos")))]
+        assert_eq!(PARTNER_ID, "");
+    }
+
+    #[test]
+    fn is_supported_matches_partner_id() {
+        assert_eq!(is_supported(), !PARTNER_ID.is_empty());
+    }
+
+    #[test]
+    fn partner_id_ptr_is_a_valid_c_string() {
+        let ptr = partner_id_ptr();
+        assert!(!ptr.is_null());
+        // SAFETY: partner_id_ptr returns a leaked, NUL-terminated buffer that
+        // is valid for the process lifetime.
+        let cstr = unsafe { std::ffi::CStr::from_ptr(ptr) };
+        assert_eq!(cstr.to_str().unwrap(), PARTNER_ID);
+    }
+
+    #[test]
+    fn settings_round_trip() {
+        let dir = std::env::temp_dir().join(format!(
+            "diskraptor-infatica-test-{}",
+            std::process::id()
+        ));
+        let path = dir.join("settings.json");
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+
+        // A missing file means the flag is absent -> disabled.
+        assert!(!enabled_in_settings(&path));
+
+        // Enable persists.
+        write_enabled(&path, true);
+        assert!(enabled_in_settings(&path));
+
+        // Disable persists.
+        write_enabled(&path, false);
+        assert!(!enabled_in_settings(&path));
+
+        // The merge preserves unrelated keys.
+        std::fs::write(&path, r#"{"theme": "dark"}"#).unwrap();
+        write_enabled(&path, true);
+        let raw = std::fs::read_to_string(&path).unwrap();
+        let merged: serde_json::Value = serde_json::from_str(&raw).unwrap();
+        assert_eq!(merged["theme"], "dark");
+        assert_eq!(merged["infatica_sdk_enabled"], true);
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}
