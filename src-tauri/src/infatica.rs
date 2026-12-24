@@ -12,7 +12,7 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicPtr, Ordering};
 use std::sync::{Mutex, OnceLock};
 use tauri::Manager;
-use tracing::{info, warn};
+use log::{info, warn};
 
 /// Case-sensitive partner id supplied by Infatica.
 #[cfg(target_os = "windows")]
@@ -118,7 +118,7 @@ fn load_library() -> bool {
             true
         }
         Err(e) => {
-            warn!(path = %path.display(), error = %e, "infatica: failed to load SDK library");
+            warn!("infatica: failed to load SDK library {} ({})", path.display(), e);
             false
         }
     }
