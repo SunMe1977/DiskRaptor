@@ -179,6 +179,17 @@ fn call_start(lib: &libloading::Library) -> bool {
         return false;
     };
     unsafe { start(partner_id_ptr()) };
+
+    // Diagnostic: the sample logs GetInfo() right after LibInit() so the device
+    // can be seen in the partner dashboard.
+    type GetInfoFn = unsafe extern "C" fn() -> *mut c_char;
+    if let Ok(get_info) = unsafe { lib.get::<GetInfoFn>(b"GetInfo") } {
+        let p = unsafe { get_info() };
+        if !p.is_null() {
+            let s = unsafe { std::ffi::CStr::from_ptr(p) }.to_string_lossy();
+            info!("infatica: SDK info: {}", s);
+        }
+    }
     true
 }
 
@@ -197,6 +208,32 @@ fn call_start(lib: &libloading::Library) -> bool {
         return false;
     };
     unsafe { start(partner_id_ptr()) };
+
+    // Diagnostic: log the SDK id and status. The returned strings are
+    // Go-allocated, so free them via ConMgrFreeCString.
+    type GetStrFn = unsafe extern "C" fn() -> *mut c_char;
+    type FreeFn = unsafe extern "C" fn(*mut c_char);
+    let free = unsafe { lib.get::<FreeFn>(b"ConMgrFreeCString") }.ok();
+    if let Ok(get_id) = unsafe { lib.get::<GetStrFn>(b"ConMgrGetId") } {
+        let p = unsafe { get_id() };
+        if !p.is_null() {
+            let s = unsafe { std::ffi::CStr::from_ptr(p) }.to_string_lossy();
+            info!("infatica: SDK id: {}", s);
+            if let Some(f) = &free {
+                unsafe { f(p) };
+            }
+        }
+    }
+    if let Ok(get_status) = unsafe { lib.get::<GetStrFn>(b"ConMgrGetStatus") } {
+        let p = unsafe { get_status() };
+        if !p.is_null() {
+            let s = unsafe { std::ffi::CStr::from_ptr(p) }.to_string_lossy();
+            info!("infatica: SDK status: {}", s);
+            if let Some(f) = &free {
+                unsafe { f(p) };
+            }
+        }
+    }
     true
 }
 
