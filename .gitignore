@@ -55,6 +55,8 @@ test-results/
 .tmp.drivedownload/
 .tmp.msix/
 .tmp.msi/
+# Local Windows setup/installer scratch folder (built setup.exe artifacts).
+diskraptor-tmp/
 
 # ── Secrets (NEVER commit) ──────────
 .env

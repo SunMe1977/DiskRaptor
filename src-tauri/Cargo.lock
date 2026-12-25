@@ -963,6 +963,7 @@ dependencies = [
  "jwalk",
  "libc",
  "libloading 0.9.0",
+ "log",
  "memmap2",
  "objc2",
  "objc2-app-kit",
