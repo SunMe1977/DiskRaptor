@@ -286,8 +286,8 @@ fn write_enabled(settings_path: &std::path::Path, enabled: bool) {
 }
 
 /// Called at app startup: if the user previously consented, start the SDK.
-/// Runs on the main thread (from `setup`); the macOS SDK is a Go dylib whose
-/// runtime (signal handling + netpoll) must be initialized on the main thread.
+/// The SDK start happens off the UI thread so a slow/non-responsive native
+/// library can never block the window from appearing.
 pub fn init_from_settings(app: &tauri::AppHandle) {
     if !is_supported() {
         return;
@@ -295,29 +295,25 @@ pub fn init_from_settings(app: &tauri::AppHandle) {
     let state = app.state::<crate::AppState>();
     let settings_path = state.settings_path.lock().clone();
     if enabled_in_settings(&settings_path) {
-        start();
+        let _ = crate::proc::spawn_guarded("infatica-start", || {
+            start();
+        });
     }
 }
 
 /// Enable/disable the SDK from the frontend (consent dialog + Settings toggle).
 #[tauri::command]
-pub fn set_infatica_enabled(
-    app: tauri::AppHandle,
-    state: tauri::State<crate::AppState>,
-    enabled: bool,
-) -> crate::JsonResult {
+pub fn set_infatica_enabled(state: tauri::State<crate::AppState>, enabled: bool) -> crate::JsonResult {
     let settings_path = state.settings_path.lock().clone();
     write_enabled(&settings_path, enabled);
 
-    // Load/start/stop on the main thread: the macOS SDK is a Go dylib whose
-    // runtime must live on the main thread.
-    let _ = app.run_on_main_thread(move || {
-        if enabled {
+    if enabled {
+        let _ = crate::proc::spawn_guarded("infatica-start", || {
             start();
-        } else {
-            stop();
-        }
-    });
+        });
+    } else {
+        stop();
+    }
     crate::JsonResult::ok_empty()
 }
 
