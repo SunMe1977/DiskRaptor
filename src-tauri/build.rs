@@ -11,10 +11,13 @@ fn main() {
         let dylib = format!("{}/sdk/connectionmanager_universal.dylib", manifest_dir);
         println!("cargo:rustc-link-arg={}", dylib);
         // The dylib's install name is @rpath/connectionmanager_universal.dylib,
-        // so add rpaths for both dev (next to the binary) and the app bundle
-        // (Contents/Frameworks).
+        // so add rpaths for both dev (next to the binary) and the app bundle.
+        // Tauri's `bundle.resources` places the dylib in Contents/Resources,
+        // so that path must be on the rpath or the bundled app aborts at launch
+        // with "Library not loaded: @rpath/connectionmanager_universal.dylib".
         println!("cargo:rustc-link-arg=-Wl,-rpath,@loader_path");
         println!("cargo:rustc-link-arg=-Wl,-rpath,@executable_path/../Frameworks");
+        println!("cargo:rustc-link-arg=-Wl,-rpath,@executable_path/../Resources");
         println!("cargo:rerun-if-changed={}", dylib);
     }
 }
