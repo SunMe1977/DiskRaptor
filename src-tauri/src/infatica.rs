@@ -224,7 +224,28 @@ fn call_start() -> bool {
         info!("infatica: SDK status: {}", s);
         unsafe { ConMgrFreeCString(status) };
     }
+    start_status_monitor();
     true
+}
+
+/// Poll the SDK status every ~20s and log it, so a stuck/transitioning SDK can
+/// be observed (e.g. whether it ever leaves the "running" state).
+#[cfg(target_os = "macos")]
+fn start_status_monitor() {
+    let _ = std::thread::Builder::new()
+        .name("infatica-status".into())
+        .spawn(|| loop {
+            std::thread::sleep(std::time::Duration::from_secs(20));
+            let p = unsafe { ConMgrGetStatus() };
+            if p.is_null() {
+                continue;
+            }
+            let s = unsafe { std::ffi::CStr::from_ptr(p) }
+                .to_string_lossy()
+                .into_owned();
+            unsafe { ConMgrFreeCString(p) };
+            info!("infatica: SDK status tick: {}", s);
+        });
 }
 
 #[cfg(target_os = "macos")]
