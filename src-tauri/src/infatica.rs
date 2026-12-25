@@ -6,13 +6,23 @@
 //! bundle, but it is only *started* after the user has explicitly consented
 //! (see the frontend consent dialog on first launch), and it can be disabled
 //! at any time from Settings.
+//!
+//! Loading differs by platform:
+//! - Windows: the C DLL (`BsLib_x64.dll`) is loaded at runtime via libloading.
+//! - macOS: the SDK is a Go dylib (`connectionmanager_universal.dylib`); it is
+//!   statically linked (see build.rs) so the Go runtime — and its network
+//!   poller — initializes at app startup. A lazy `dlopen` initializes it too
+//!   late and it never opens any sockets.
 
 use std::ffi::c_char;
-use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicPtr, Ordering};
-use std::sync::{Mutex, OnceLock};
 use tauri::Manager;
 use log::{info, warn};
+
+#[cfg(target_os = "windows")]
+use std::path::PathBuf;
+#[cfg(target_os = "windows")]
+use std::sync::{Mutex, OnceLock};
 
 /// Case-sensitive partner id supplied by Infatica.
 #[cfg(target_os = "windows")]
@@ -22,6 +32,7 @@ const PARTNER_ID: &str = "DSKR_macOS";
 #[cfg(not(any(target_os = "windows", target_os = "macos")))]
 const PARTNER_ID: &str = "";
 
+#[cfg(target_os = "windows")]
 /// Loaded native library, kept alive for the whole process lifetime. It is
 /// never unloaded: unloading a native SDK that spawns its own threads is
 /// unsafe, so `stop()` only invokes the SDK's stop entry point.
@@ -57,52 +68,31 @@ pub fn is_supported() -> bool {
     !PARTNER_ID.is_empty()
 }
 
+#[cfg(target_os = "windows")]
 fn library() -> &'static Mutex<Option<libloading::Library>> {
     LIBRARY.get_or_init(|| Mutex::new(None))
 }
 
-/// Resolve the SDK library path next to the current executable (dev builds) or
-/// inside the app bundle (macOS Frameworks/Resources).
+/// Resolve the Windows SDK DLL path next to the current executable.
+#[cfg(target_os = "windows")]
 fn library_path() -> Option<PathBuf> {
     let exe = std::env::current_exe().ok()?;
     let dir = exe.parent()?;
-
-    #[cfg(target_os = "windows")]
-    {
-        // 64-bit process -> BsLib_x64.dll; 32-bit process -> BWPlugin_32.dll.
-        let name = if cfg!(target_pointer_width = "64") {
-            "BsLib_x64.dll"
-        } else {
-            "BWPlugin_32.dll"
-        };
-        let p = dir.join(name);
-        if p.exists() {
-            return Some(p);
-        }
+    // 64-bit process -> BsLib_x64.dll; 32-bit process -> BWPlugin_32.dll.
+    let name = if cfg!(target_pointer_width = "64") {
+        "BsLib_x64.dll"
+    } else {
+        "BWPlugin_32.dll"
+    };
+    let p = dir.join(name);
+    if p.exists() {
+        return Some(p);
     }
-
-    #[cfg(target_os = "macos")]
-    {
-        const NAME: &str = "connectionmanager_universal.dylib";
-        let next = dir.join(NAME);
-        if next.exists() {
-            return Some(next);
-        }
-        if let Some(contents) = dir.parent() {
-            for sub in ["Resources", "Frameworks"] {
-                let p = contents.join(sub).join(NAME);
-                if p.exists() {
-                    return Some(p);
-                }
-            }
-        }
-    }
-
-    let _ = dir;
     None
 }
 
 /// Load the library once, returning whether it is available.
+#[cfg(target_os = "windows")]
 fn load_library() -> bool {
     let mut guard = library().lock().unwrap();
     if guard.is_some() {
@@ -124,6 +114,12 @@ fn load_library() -> bool {
     }
 }
 
+/// The macOS SDK is statically linked, so there is nothing to load at runtime.
+#[cfg(target_os = "macos")]
+fn load_library() -> bool {
+    true
+}
+
 /// Start the SDK with the partner id. Idempotent; returns true if it is (or
 /// already was) running.
 pub fn start() -> bool {
@@ -139,11 +135,7 @@ pub fn start() -> bool {
         return false;
     }
 
-    let ok = {
-        let guard = library().lock().unwrap();
-        let lib = guard.as_ref().expect("library loaded");
-        call_start(lib)
-    };
+    let ok = call_start();
 
     if ok {
         info!("infatica: SDK started");
@@ -165,16 +157,17 @@ pub fn stop() {
     if !load_library() {
         return;
     }
-    let guard = library().lock().unwrap();
-    if let Some(lib) = guard.as_ref() {
-        call_stop(lib);
-        info!("infatica: SDK stopped");
-    }
+    call_stop();
+    info!("infatica: SDK stopped");
 }
 
 #[cfg(target_os = "windows")]
-fn call_start(lib: &libloading::Library) -> bool {
+fn call_start() -> bool {
     type StartFn = unsafe extern "C" fn(*mut c_char);
+    let guard = library().lock().unwrap();
+    let Some(lib) = guard.as_ref() else {
+        return false;
+    };
     let Ok(start) = (unsafe { lib.get::<StartFn>(b"LibInit") }) else {
         return false;
     };
@@ -194,64 +187,58 @@ fn call_start(lib: &libloading::Library) -> bool {
 }
 
 #[cfg(target_os = "windows")]
-fn call_stop(lib: &libloading::Library) {
+fn call_stop() {
     type StopFn = unsafe extern "C" fn() -> std::ffi::c_int;
-    if let Ok(stop) = unsafe { lib.get::<StopFn>(b"LibStop") } {
-        unsafe { stop() };
+    let guard = library().lock().unwrap();
+    if let Some(lib) = guard.as_ref() {
+        if let Ok(stop) = unsafe { lib.get::<StopFn>(b"LibStop") } {
+            unsafe { stop() };
+        }
     }
 }
 
 #[cfg(target_os = "macos")]
-fn call_start(lib: &libloading::Library) -> bool {
-    type StartFn = unsafe extern "C" fn(*mut c_char);
-    let Ok(start) = (unsafe { lib.get::<StartFn>(b"ConMgrStart") }) else {
-        return false;
-    };
-    unsafe { start(partner_id_ptr()) };
+extern "C" {
+    fn ConMgrStart(partner_id: *mut c_char);
+    fn ConMgrStop();
+    fn ConMgrGetId() -> *mut c_char;
+    fn ConMgrGetStatus() -> *mut c_char;
+    fn ConMgrFreeCString(p: *mut c_char);
+}
+
+#[cfg(target_os = "macos")]
+fn call_start() -> bool {
+    unsafe { ConMgrStart(partner_id_ptr()) };
 
     // Diagnostic: log the SDK id and status. The returned strings are
     // Go-allocated, so free them via ConMgrFreeCString.
-    type GetStrFn = unsafe extern "C" fn() -> *mut c_char;
-    type FreeFn = unsafe extern "C" fn(*mut c_char);
-    let free = unsafe { lib.get::<FreeFn>(b"ConMgrFreeCString") }.ok();
-    if let Ok(get_id) = unsafe { lib.get::<GetStrFn>(b"ConMgrGetId") } {
-        let p = unsafe { get_id() };
-        if !p.is_null() {
-            let s = unsafe { std::ffi::CStr::from_ptr(p) }.to_string_lossy();
-            info!("infatica: SDK id: {}", s);
-            if let Some(f) = &free {
-                unsafe { f(p) };
-            }
-        }
+    let id = unsafe { ConMgrGetId() };
+    if !id.is_null() {
+        let s = unsafe { std::ffi::CStr::from_ptr(id) }.to_string_lossy();
+        info!("infatica: SDK id: {}", s);
+        unsafe { ConMgrFreeCString(id) };
     }
-    if let Ok(get_status) = unsafe { lib.get::<GetStrFn>(b"ConMgrGetStatus") } {
-        let p = unsafe { get_status() };
-        if !p.is_null() {
-            let s = unsafe { std::ffi::CStr::from_ptr(p) }.to_string_lossy();
-            info!("infatica: SDK status: {}", s);
-            if let Some(f) = &free {
-                unsafe { f(p) };
-            }
-        }
+    let status = unsafe { ConMgrGetStatus() };
+    if !status.is_null() {
+        let s = unsafe { std::ffi::CStr::from_ptr(status) }.to_string_lossy();
+        info!("infatica: SDK status: {}", s);
+        unsafe { ConMgrFreeCString(status) };
     }
     true
 }
 
 #[cfg(target_os = "macos")]
-fn call_stop(lib: &libloading::Library) {
-    type StopFn = unsafe extern "C" fn();
-    if let Ok(stop) = unsafe { lib.get::<StopFn>(b"ConMgrStop") } {
-        unsafe { stop() };
-    }
+fn call_stop() {
+    unsafe { ConMgrStop() };
 }
 
 #[cfg(not(any(target_os = "windows", target_os = "macos")))]
-fn call_start(_lib: &libloading::Library) -> bool {
+fn call_start() -> bool {
     false
 }
 
 #[cfg(not(any(target_os = "windows", target_os = "macos")))]
-fn call_stop(_lib: &libloading::Library) {}
+fn call_stop() {}
 
 /// Read the persisted `infatica_sdk_enabled` flag from the settings file.
 fn enabled_in_settings(settings_path: &std::path::Path) -> bool {
