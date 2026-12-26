@@ -1,5 +1,8 @@
 ﻿(function () {
   "use strict";
+  // Sentinel used by the tree arena to mark a node with no parent (root).
+  // Equivalent to u32::MAX on the Rust side.
+  const ROOT_PARENT = 4294967295;
   window.app = window.app || {};
 
   // Pure helpers kept outside the scan handler so it stays focused on flow.
@@ -222,7 +225,8 @@ window.app.initScan = function (refs) {
         .invoke("request_permissions", { path: path })
         .catch(function () {});
 
-      const followLinks = chkFollow.querySelector("input").checked;
+      const chkFollowInput = chkFollow?.querySelector("input");
+      const followLinks = chkFollowInput ? chkFollowInput.checked : false;
       let timeoutSecs = retryTimeout;
       retryTimeout = null;
       let timeoutDiagnostic = null;
@@ -591,6 +595,13 @@ window.app.initScan = function (refs) {
                 JSON.stringify(p).substring(0, 200),
               );
               if (rawDisplay) rawDisplay.style.display = "block";
+              // User-facing warning so the scan doesn't look stuck.
+              if (window.showToast) {
+                window.showToast(
+                  "Scan appears to be producing no results — check permissions or the selected path.",
+                  "warning",
+                );
+              }
             }
           } else {
             zeroCount = 0;
@@ -730,12 +741,10 @@ window.app.initScan = function (refs) {
           const isDone = p.phase === 3 || !isRunning;
           if (isDone) {
             scanDone = true;
-          }
         }
+      }
 
-         unlisten = null;
-
-         // Wait for scan completion (event handler sets scanDone).
+       // Wait for scan completion (event handler sets scanDone).
           // Fallback poll every 1.5s in case events are lost.
           let pollFailures = 0;
           while (!scanDone) {
@@ -771,7 +780,12 @@ window.app.initScan = function (refs) {
         let result = null;
         const progressErrors = (finalProgress && finalProgress.errors) || [];
         timeoutDiagnostic = progressErrors.find(function (e) { return String(e).startsWith("TIMEOUT: "); }) || null;
+        const resultDeadline = Date.now() + 10000; // 10s overall deadline for result polling
         for (let ri = 0; ri < 20; ri++) {
+          if (Date.now() > resultDeadline) {
+            console.warn("get_scan_result polling exceeded deadline");
+            break;
+          }
           result = await window.__TAURI__
             .invoke("get_scan_result", { scanId: scanId })
             .catch(function () {
@@ -944,7 +958,7 @@ window.app.initScan = function (refs) {
             let cur = node;
             for (;;) {
               parts.unshift(cur.name || "");
-              if (cur.parent === 4294967295 || cur.parent === undefined) break;
+              if (cur.parent === ROOT_PARENT || cur.parent === undefined) break;
               cur = allNodes[cur.parent];
               if (!cur) break;
             }

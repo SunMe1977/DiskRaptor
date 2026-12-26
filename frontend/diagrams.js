@@ -268,6 +268,18 @@ class DiagramRenderer {
     }
   }
 
+  // ── Cleanup ─────────────────────────────────────────────
+  // Disconnect observers and release references so the DiagramRenderer can be
+  // safely discarded when switching diagram modes.
+  destroy() {
+    if (this._themeObserver) {
+      this._themeObserver.disconnect();
+      this._themeObserver = null;
+    }
+    this.data = null;
+    this.container = null;
+  }
+
   // ── Premium overlay layers (GPU-accelerated, no canvas repaints) ──
 
   _initPremiumEffects() {

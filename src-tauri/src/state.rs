@@ -68,6 +68,11 @@ pub struct DupState {
     pub wasted_bytes: Mutex<u64>,
 }
 
+impl DupState {
+    /// Max number of duplicate groups to keep in memory before evicting oldest.
+    pub const MAX_GROUPS: usize = 10_000;
+}
+
 // -- App managed state ------------------------------------------------------
 
 pub struct AppState {

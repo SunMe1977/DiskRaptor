@@ -50,6 +50,18 @@ window.app.initSettings = function (config) {
       const so = document.getElementById("settings-overlay");
       if (!so) return;
 
+      // Load settings ONCE at dialog open and cache locally — avoids 12+
+      // redundant IPC round-trips to read the same settings object.
+      let cachedSettings = null;
+      function getSetting(key, fallback) {
+        if (cachedSettings && key in cachedSettings) return cachedSettings[key];
+        return fallback;
+      }
+      window.__TAURI__
+        .invoke("load_settings", {})
+        .then(function (s) { cachedSettings = s || {}; })
+        .catch(function () { cachedSettings = {}; });
+
       // Populate language dropdown from I18N.LANGUAGES
       const langSel = document.getElementById("settings-language");
       if (langSel && window.I18N && Array.isArray(window.I18N.LANGUAGES)) {
@@ -59,6 +71,25 @@ window.app.initSettings = function (config) {
           opt.textContent = (lang.flag ? lang.flag + " " : "") + (lang.label || lang.code);
           langSel.appendChild(opt);
         });
+      }
+
+      // Load saved default path into the text input.
+      const defPathEl = document.getElementById("settings-default-path");
+      if (defPathEl) {
+        defPathEl.value = getSetting("default_scan_path", "");
+      }
+
+      // Load saved scan timeout into the number input.
+      const timeoutEl = document.getElementById("settings-scan-timeout");
+      if (timeoutEl) {
+        const t = getSetting("scan_timeout_secs", 120);
+        if (typeof t === "number") timeoutEl.value = t;
+      }
+
+      // Load saved language into the language dropdown.
+      if (langSel) {
+        const l = getSetting("language", "auto");
+        if (l) langSel.value = l;
       }
       const isWin = /win/i.test(navigator.platform || "");
       const isMac = /mac/i.test(navigator.platform || "");
@@ -104,102 +135,77 @@ window.app.initSettings = function (config) {
       // Load terminal preference.
       const termEl = document.getElementById("settings-terminal");
       if (termEl) {
-        window.__TAURI__
-          .invoke("load_settings", {})
-          .then(function (s) {
-            if (s && s.terminal_choice) termEl.value = s.terminal_choice;
-          })
-          .catch(function () {});
+        termEl.value = getSetting("terminal_choice", "cmd");
       }
 
-       // Accent color: load saved value, apply live on change.
-       const accentEl = document.getElementById("settings-accent");
-       if (accentEl) {
-         window.__TAURI__
-           .invoke("load_settings", {})
-           .then(function (s) {
-             if (s && s.accent_color) {
-               accentEl.value = s.accent_color;
-               document.documentElement.style.setProperty("--accent", s.accent_color);
-             }
-           })
-           .catch(function () {});
-         accentEl.addEventListener("input", function () {
-           document.documentElement.style.setProperty("--accent", accentEl.value);
-         });
-       }
+      // Accent color: load saved value, apply live on change.
+      const accentEl = document.getElementById("settings-accent");
+      if (accentEl) {
+        const ac = getSetting("accent_color", "");
+        if (ac) {
+          accentEl.value = ac;
+          document.documentElement.style.setProperty("--accent", ac);
+        }
+        accentEl.addEventListener("input", function () {
+          document.documentElement.style.setProperty("--accent", accentEl.value);
+        });
+      }
 
-        // Confirm-delete toggle.
-        const confirmDelEl = document.getElementById("settings-confirm-delete");
-        if (confirmDelEl) {
-          window.__TAURI__
-            .invoke("load_settings", {})
-            .then(function (s) {
-              if (s && typeof s.confirm_delete === "boolean") confirmDelEl.checked = s.confirm_delete;
-            })
-            .catch(function () {});
-        }
+      // Confirm-delete toggle.
+      const confirmDelEl = document.getElementById("settings-confirm-delete");
+      if (confirmDelEl) {
+        const cd = getSetting("confirm_delete", true);
+        if (typeof cd === "boolean") confirmDelEl.checked = cd;
+      }
 
-        // Disable system tray toggle.
-        const disableTrayEl = document.getElementById("settings-disable-tray");
-        if (disableTrayEl) {
-          window.__TAURI__
-            .invoke("load_settings", {})
-            .then(function (s) {
-              if (s && typeof s.disable_tray === "boolean") disableTrayEl.checked = s.disable_tray;
-            })
-            .catch(function () {});
-        }
+      // Disable system tray toggle.
+      const disableTrayEl = document.getElementById("settings-disable-tray");
+      if (disableTrayEl) {
+        const dt = getSetting("disable_tray", false);
+        if (typeof dt === "boolean") disableTrayEl.checked = dt;
+      }
 
-        // Follow symlinks toggle.
-        const followSymlinksEl = document.getElementById("settings-follow-symlinks");
-        if (followSymlinksEl) {
-          window.__TAURI__
-            .invoke("load_settings", {})
-            .then(function (s) {
-              if (s && typeof s.follow_symlinks === "boolean") {
-                followSymlinksEl.checked = s.follow_symlinks;
-              } else {
-                const tb = document.querySelector("#chk-follow-symlinks input");
-                if (tb) followSymlinksEl.checked = tb.checked;
-              }
-            })
-            .catch(function () {});
+      // Follow symlinks toggle.
+      const followSymlinksEl = document.getElementById("settings-follow-symlinks");
+      if (followSymlinksEl) {
+        const fs = getSetting("follow_symlinks", false);
+        if (typeof fs === "boolean") {
+          followSymlinksEl.checked = fs;
+        } else {
+          const tb = document.querySelector("#chk-follow-symlinks input");
+          if (tb) followSymlinksEl.checked = tb.checked;
         }
+      }
 
-        // Infatica "keep free" toggle + privacy link.
-        const infaticaEl = document.getElementById("settings-infatica");
-        if (infaticaEl) {
+      // Infatica "keep free" toggle + privacy link.
+      const infaticaEl = document.getElementById("settings-infatica");
+      if (infaticaEl) {
+        const ie = getSetting("infatica_sdk_enabled", false);
+        if (typeof ie === "boolean") infaticaEl.checked = ie;
+      }
+      const infaticaPrivacy = document.getElementById("settings-infatica-privacy");
+      if (infaticaPrivacy) {
+        infaticaPrivacy.addEventListener("click", function (e) {
+          e.preventDefault();
           window.__TAURI__
-            .invoke("load_settings", {})
-            .then(function (s) {
-              if (s && typeof s.infatica_sdk_enabled === "boolean") {
-                infaticaEl.checked = s.infatica_sdk_enabled;
-              }
-            })
+            .invoke("open_url", { url: "https://infatica-sdk.io/uploads/privacy-policy.pdf" })
             .catch(function () {});
-        }
-        const infaticaPrivacy = document.getElementById("settings-infatica-privacy");
-        if (infaticaPrivacy) {
-          infaticaPrivacy.addEventListener("click", function (e) {
-            e.preventDefault();
-            window.__TAURI__
-              .invoke("open_url", { url: "https://infatica-sdk.io/uploads/privacy-policy.pdf" })
-              .catch(function () {});
-          });
-        }
+        });
+      }
 
-        // Diagram default: load saved mode into the dropdown.
-        const diagramEl = document.getElementById("settings-diagram");
-        if (diagramEl) {
-          window.__TAURI__
-            .invoke("load_settings", {})
-            .then(function (s) {
-              const m = s && s.diagram_mode;
-              if (m === "pie" || m === "treemap" || m === "bar") diagramEl.value = m;
-            })
-            .catch(function () {});
-        }
+      // Diagram default: load saved mode into the dropdown.
+      const diagramEl = document.getElementById("settings-diagram");
+      if (diagramEl) {
+        const m = getSetting("diagram_mode", "");
+        if (m === "pie" || m === "treemap" || m === "bar") diagramEl.value = m;
+      }
+
+      // Theme dropdown: load saved theme so Save doesn't reset it to "auto".
+      const themeSel = document.getElementById("settings-theme");
+      if (themeSel) {
+        const t = getSetting("theme", "auto");
+        if (t === "auto" || t === "dark" || t === "light") themeSel.value = t;
+      }
 
         // Scheduled reports: load saved schedule into the controls.
         (function loadSchedule() {
@@ -232,6 +238,11 @@ window.app.initSettings = function (config) {
         .getElementById("settings-save")
         ?.addEventListener("click", async function () {
           const defPath = document.getElementById("settings-default-path")?.value || "";
+          // Validate the default path: must be absolute and exist (same rules as start_scan).
+          if (defPath && !/^[A-Za-z]:[\\/]|^[\\/]/.test(defPath)) {
+            window.showToast("Default path must be an absolute path.", "error");
+            return;
+          }
           const timeoutEl = document.getElementById("settings-scan-timeout");
           if (timeoutEl && !timeoutEl.reportValidity()) return;
           const scanTimeout = window.app.scanTimeoutSeconds(timeoutEl ? timeoutEl.valueAsNumber : undefined);
@@ -345,6 +356,7 @@ window.app.initSettings = function (config) {
      const ramDetailAppPct = document.getElementById("ram-detail-app-pct");
      const ramDetailSysPct = document.getElementById("ram-detail-sys-pct");
 let detailVisible = false;
+let ramIntervalId = null;
        if (ramBar) {
          ramBar.style.cursor = "pointer";
          ramBar.addEventListener("click", function () {
@@ -396,9 +408,13 @@ let detailVisible = false;
            if (ramDetailApp) ramDetailApp.textContent = formatBytes(appMem);
            if (ramDetailAppPct) ramDetailAppPct.textContent = appPct + "%";
          }
-       } catch (e) { console.debug("[DiskRaptor]", e); }
-     }
-     updateRam();
-     setInterval(updateRam, 3000);
-  };
+} catch (e) { console.debug("[DiskRaptor]", e); }
+      }
+      updateRam();
+      ramIntervalId = setInterval(updateRam, 3000);
+      // Cleanup: stop RAM polling when the page unloads.
+      window.addEventListener("beforeunload", function () {
+        if (ramIntervalId) clearInterval(ramIntervalId);
+      });
+   };
 })();

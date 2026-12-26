@@ -9,17 +9,18 @@ class ChunkLoader {
    * Create a new ChunkLoader for loading tree data from the Tauri backend.
    */
 constructor() {
-     this.scanId = null;
-     this.totalNodes = 0;
-     this.totalChunks = 0;
-     this.allNodes = [];
-     this.parentMap = new Map();
-     this.nameIndex = new Map();
-     this.loadedChunks = new Set();
-     this.loadedCount = 0;
-     this.onProgress = null;
-     this._cancelled = false;
-   }
+      this.scanId = null;
+      this.totalNodes = 0;
+      this.totalChunks = 0;
+      this.chunkSize = 0; // derived from totalNodes/totalChunks; fallback for start_index
+      this.allNodes = [];
+      this.parentMap = new Map();
+      this.nameIndex = new Map();
+      this.loadedChunks = new Set();
+      this.loadedCount = 0;
+      this.onProgress = null;
+      this._cancelled = false;
+    }
 
   /**
    * Reset state for a new scan's tree. CRITICAL: clears loadedChunks/parentMap
@@ -30,6 +31,9 @@ constructor() {
     this.scanId = scanId;
     this.totalNodes = totalNodes;
     this.totalChunks = totalChunks;
+    // Derive chunk size so the base-index fallback uses the backend's actual
+    // chunk size instead of a hardcoded 10000.
+    this.chunkSize = totalChunks > 0 ? Math.ceil(totalNodes / totalChunks) : 10000;
     // Lazily grown instead of `new Array(totalNodes)` — pre-allocating a
     // 20M-element array for huge scans spikes memory before any chunk loads.
     this.allNodes = [];
@@ -65,7 +69,7 @@ async loadChunk(chunkIndex) {
     const baseIdx =
       typeof chunk.start_index === "number"
         ? chunk.start_index
-        : chunkIndex * 10000;
+        : chunkIndex * this.chunkSize;
     for (let i = 0; i < chunk.nodes.length; i++) {
       const arenaIdx = baseIdx + i;
       if (arenaIdx >= this.totalNodes) {

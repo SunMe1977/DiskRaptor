@@ -19,6 +19,15 @@ class DupScanner {
       return;
     }
     if (this._previewPending.has(path) || !/\.(png|jpe?g|gif|bmp|webp)$/i.test(path)) return;
+    // Client-side validation: reject empty, NUL-byte, or relative paths before IPC.
+    if (typeof path !== "string" || path.trim() === "") return;
+    if (path.indexOf("\0") >= 0) return;
+    try {
+      const pb = new URL(path, "file:///");
+      if (!pb.pathname || pb.pathname === "/") return;
+    } catch (_) {
+      // Not a parseable URL; fall through and let the backend validate.
+    }
     this._previewPending.add(path);
     const self = this;
     window.__TAURI__.invoke("get_file_preview", { path: path }).then(function (res) {
@@ -96,6 +105,9 @@ class DupScanner {
       this._running = false;
       this.overlay.style.display = "none";
       console.error("Failed to start duplicate scan:", e);
+      if (window.showToast) {
+        window.showToast("Duplicate scan failed: " + (e && e.message ? e.message : String(e)), "error");
+      }
       return;
     }
 

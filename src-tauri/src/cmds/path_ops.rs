@@ -73,6 +73,14 @@ pub(crate) fn validate_system_path(path: &str) -> Result<std::path::PathBuf, Dis
             "Only absolute paths are allowed".into(),
         ));
     }
+    // Reject `..` components to prevent traversal around caller intent.
+    for comp in pb.components() {
+        if matches!(comp, std::path::Component::ParentDir) {
+            return Err(DiskRaptorError::PathTraversal(
+                "Path contains parent-directory (..) segments".into(),
+            ));
+        }
+    }
     if !pb.exists() {
         return Err(DiskRaptorError::PathValidation(
             "Path does not exist".into(),
@@ -232,13 +240,14 @@ fn protected_delete_error(path: &str) -> Option<DiskRaptorError> {
 
 #[tauri::command]
 pub(crate) fn delete_path(path: String) -> JsonResult {
-    if let Some(err) = protected_delete_error(&path) {
-        return JsonResult::err(err.user_message());
-    }
+    // Canonicalize first so `..`-based traversal cannot bypass the protected-folder guard.
     let snap = match PathSnapshot::capture(&path) {
         Ok(s) => s,
         Err(e) => return JsonResult::err(e.user_message()),
     };
+    if let Some(err) = protected_delete_error(&snap.canonical.to_string_lossy()) {
+        return JsonResult::err(err.user_message());
+    }
     // Re-check identity right before acting: never trash a swapped target.
     if !snap.still_matches() {
         return JsonResult::err(

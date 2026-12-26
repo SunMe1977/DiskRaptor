@@ -12,17 +12,18 @@ if (!fs.existsSync(TAURI_BIN)) {
   process.exit(1);
 }
 
-// Test settings persistence directly (reads/writes to ~/.config/diskraptor/settings.json)
+// Test settings persistence directly (writes to a temp dir, not the real user config)
 function testSettings() {
-  const settingsPath = path.join(os.homedir(), ".config", "diskraptor", "settings.json");
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "diskraptor-test-"));
+  const settingsPath = path.join(tmpDir, "settings.json");
   const testData = { theme: "dark", lang: "en", custom: { key: "val" } };
-  fs.mkdirSync(path.dirname(settingsPath), { recursive: true });
   fs.writeFileSync(settingsPath, JSON.stringify(testData));
   const loaded = JSON.parse(fs.readFileSync(settingsPath, "utf-8"));
   const ok = loaded.theme === "dark" && loaded.lang === "en";
   console.log(`${ok ? "PASS" : "FAIL"}: settings round-trip`);
   // Clean up
-  fs.unlinkSync(settingsPath);
+  try { fs.unlinkSync(settingsPath); } catch { /* ignore */ }
+  try { fs.rmdirSync(tmpDir); } catch { /* ignore */ }
   return ok;
 }
 
@@ -94,7 +95,9 @@ async function main() {
   });
   app.unref();
 
-  await sleep(4000);
+  // Wait briefly for the app to bind its CDP port, then poll until ready
+  // (max ~15s total). No fixed long sleep: fast CI doesn't wait, slow CI retries.
+  await sleep(1000);
 
   let cdpOk = false;
   for (let i = 0; i < 10; i++) {

@@ -3,6 +3,7 @@
 //! drive it with progress phases and cancellation.
 use crate::scanner::tree::format_size;
 use crate::{scanner, AppState, JsonResult};
+use crate::state::DupState;
 use rayon::prelude::*;
 use std::sync::atomic::Ordering;
 use tauri::{Manager, State};
@@ -101,6 +102,12 @@ impl Drop for ResetDupRunning {
 
 #[tauri::command]
 pub(crate) fn find_duplicates(path: String, app: tauri::AppHandle) -> JsonResult {
+    // Validate the user-supplied path: rejects empty input, NUL/control
+    // characters, relative paths, and `..` segments before the walker runs.
+    let _pb = match crate::cmds::path_ops::validate_system_path(&path) {
+        Ok(p) => p,
+        Err(e) => return JsonResult::err(e.to_string()),
+    };
     let st = app.state::<AppState>();
     if st
         .dup
@@ -271,6 +278,11 @@ pub(crate) fn find_duplicates(path: String, app: tauri::AppHandle) -> JsonResult
                     .unwrap_or(0)
                     .cmp(&a["wasted"].as_u64().unwrap_or(0))
             });
+            // Cap in-memory groups to prevent unbounded memory growth on
+            // directories with millions of duplicate groups.
+            if groups.len() > DupState::MAX_GROUPS {
+                groups.truncate(DupState::MAX_GROUPS);
+            }
             *st.dup.groups.lock() = groups;
             *st.dup.wasted_bytes.lock() = wasted;
             // Phase 3 is full-hash verification; only signal completion after the

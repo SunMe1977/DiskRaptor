@@ -3,6 +3,9 @@
  * With right-click context menu matching the diagram menu.
  */
 /* eslint-disable no-redeclare */
+// Sentinel used by the tree arena to mark a node with no parent (root).
+// Equivalent to u32::MAX on the Rust side.
+const ROOT_PARENT = ROOT_PARENT;
 class TreeView {
   /**
    * Create a virtual tree view for the directory hierarchy.
@@ -38,6 +41,43 @@ class TreeView {
     this._initFilter();
     this._initTypeFilters();
     this._initKeyboard();
+  }
+
+  /** Remove all registered listeners so TreeView can be safely torn down. */
+  destroy() {
+    // Window listener for diagram jump-to-path.
+    if (this._diagramJumpHandler) {
+      window.removeEventListener("diagram-jump-to-path", this._diagramJumpHandler);
+    }
+    // Context menu right-click listener on scroll container.
+    if (this._ctxMenuHandler) {
+      const scrollEl = document.getElementById("tree-scroll");
+      if (scrollEl) {
+        scrollEl.removeEventListener("contextmenu", this._ctxMenuHandler);
+      }
+    }
+    // Keyboard navigation listener on document.
+    if (this._keydownHandler) {
+      document.removeEventListener("keydown", this._keydownHandler);
+    }
+    // Context menu close-on-click listener.
+    if (this._ctxCloseClickHandler) {
+      document.removeEventListener("click", this._ctxCloseClickHandler);
+    }
+    // Context menu close-on-Escape listener.
+    if (this._ctxCloseKeyHandler) {
+      document.removeEventListener("keydown", this._ctxCloseKeyHandler);
+    }
+    // Context menu DOM element.
+    if (this._ctxMenu && this._ctxMenu.parentNode) {
+      this._ctxMenu.parentNode.removeChild(this._ctxMenu);
+      this._ctxMenu = null;
+    }
+    // Context menu style element.
+    if (this._ctxStyle && this._ctxStyle.parentNode) {
+      this._ctxStyle.parentNode.removeChild(this._ctxStyle);
+      this._ctxStyle = null;
+    }
   }
 
   /** Listen for diagram "jump in tree" clicks */
@@ -159,7 +199,7 @@ class TreeView {
 
   _initKeyboard() {
     const self = this;
-    document.addEventListener("keydown", function(e) {
+    this._keydownHandler = function(e) {
       // Only handle when tree is visible and not typing in filter
       const filter = document.getElementById("tree-filter");
       if (filter && document.activeElement === filter) return;
@@ -187,7 +227,7 @@ class TreeView {
         const node = self.loader.getNode(cur);
         if (node && self.expanded.has(cur)) {
           self.toggleExpand(cur);
-        } else if (node && node.parent !== 4294967295) {
+        } else if (node && node.parent !== ROOT_PARENT) {
           self.select(node.parent);
         }
       } else if (e.key === "Enter") {
@@ -217,12 +257,13 @@ class TreeView {
         idx = Math.max(0, Math.min(self.visibleNodes.length - 1, idx + step));
         self.select(self.visibleNodes[idx]);
       }
-    });
+    };
+    document.addEventListener("keydown", this._keydownHandler);
   }
 
   _initDiagramJump() {
     const self = this;
-    window.addEventListener("diagram-jump-to-path", async function (e) {
+    this._diagramJumpHandler = async function (e) {
       const fullPath = e.detail && e.detail.path;
       if (!fullPath || !self.loader || !self.loader.allNodes) {
         console.warn("Jump: no loader data yet");
@@ -312,7 +353,8 @@ class TreeView {
       } else {
         console.warn("Jump: could not find path in tree:", fullPath);
       }
-    });
+    };
+    window.addEventListener("diagram-jump-to-path", this._diagramJumpHandler);
   }
 
   _initScroll() {
@@ -374,7 +416,7 @@ class TreeView {
     const self = this;
     const scrollEl = document.getElementById("tree-scroll");
     if (scrollEl) {
-      scrollEl.addEventListener("contextmenu", function(e) {
+      this._ctxMenuHandler = function(e) {
         const row = e.target.closest(".tree-row");
         if (!row) return;
         e.preventDefault();
@@ -384,7 +426,8 @@ class TreeView {
         self._renderContextMenu();
         self._ctxMenu.style.display = "block";
         self._placeContextMenu(e.clientX, e.clientY);
-      });
+      };
+      scrollEl.addEventListener("contextmenu", this._ctxMenuHandler);
     }
 
     const style = document.createElement("style");
@@ -394,17 +437,20 @@ class TreeView {
       ".tctx-sep{height:1px;background:#30363d;margin:4px 8px;}" +
       ".tctx-del{color:var(--accent-red);}";
     document.head.appendChild(style);
+    this._ctxStyle = style;
 
-    document.addEventListener("click", (e) => {
+    this._ctxCloseClickHandler = (e) => {
       if (this._ctxMenu && !this._ctxMenu.contains(e.target)) {
         this._ctxMenu.style.display = "none";
       }
-    });
-    document.addEventListener("keydown", (e) => {
+    };
+    document.addEventListener("click", this._ctxCloseClickHandler);
+    this._ctxCloseKeyHandler = (e) => {
       if (e.key === "Escape" && this._ctxMenu) {
         this._ctxMenu.style.display = "none";
       }
-    });
+    };
+    document.addEventListener("keydown", this._ctxCloseKeyHandler);
 
     this._ctxMenu.addEventListener("click", (e) => {
       const item = e.target.closest(".tctx-item");
@@ -466,7 +512,7 @@ const name = node.name || "?";
     // file/dir counts must no longer include deleted data.
     let up = parent;
     let guard = 0;
-    while (up !== 4294967295 && guard++ < 100000) {
+    while (up !== ROOT_PARENT && guard++ < 100000) {
       const ancestor = this.loader.getNode(up);
       if (!ancestor) break;
       ancestor.size = Math.max(0, Number(ancestor.size || 0) - delta.bytes);
@@ -492,7 +538,7 @@ const name = node.name || "?";
       this.loader.parentMap.delete(idx);
     }
 
-    if (parent !== 4294967295) {
+    if (parent !== ROOT_PARENT) {
       const siblings = this.loader.parentMap.get(parent);
       if (siblings) {
         const filtered = [];
@@ -624,7 +670,7 @@ const name = node.name || "?";
     const parts = [];
     let cur = arenaIdx;
     let safety = 0;
-    while (cur !== 0 && cur !== 4294967295 && safety < 200) {
+    while (cur !== 0 && cur !== ROOT_PARENT && safety < 200) {
       const n = this.loader.getNode(cur);
       if (!n) break;
       parts.unshift(n.name);
@@ -973,7 +1019,7 @@ const name = node.name || "?";
     const chain = [];
     let p = arenaIdx;
     let safety = 0;
-    while (p !== 4294967295 && p !== undefined && safety < 1000 && nodes[p]) {
+    while (p !== ROOT_PARENT && p !== undefined && safety < 1000 && nodes[p]) {
       chain.unshift({ idx: p, name: nodes[p].name || "" });
       p = nodes[p].parent;
       safety++;
@@ -1302,7 +1348,7 @@ let ok = 0;
     let depth = 0;
     let cur = arenaIdx;
     let safety = 0;
-    while (cur !== 0 && cur !== 4294967295 && safety < 200) {
+    while (cur !== 0 && cur !== ROOT_PARENT && safety < 200) {
       const n = this.loader.getNode(cur);
       if (!n) break;
       cur = n.parent;

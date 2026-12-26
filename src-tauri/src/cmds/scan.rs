@@ -2,6 +2,7 @@
 //! per-chunk children. State lives in `AppState` (declared in main.rs); these
 //! commands are kept separate so the concurrency-heavy walker glue is isolated
 //! from the rest of the command surface.
+use crate::cmds::path_ops::validate_system_path;
 use crate::scanner::tree::format_size;
 use crate::scanner::tree::{NodeType, TreeNodeArena};
 use crate::streaming::chunker::chunk_size;
@@ -317,6 +318,20 @@ pub(crate) fn start_scan(
     let scan = app.state::<AppState>();
     if scan.scan.running.swap(true, Ordering::Acquire) {
         return JsonResult::err("Scan already running");
+    }
+    // Validate the user-supplied path before handing it to the scanner:
+    // rejects empty input, NUL/control characters, relative paths, and `..`
+    // segments, then requires the path to be a directory.
+    let pb = match validate_system_path(&path) {
+        Ok(p) => p,
+        Err(e) => {
+            scan.scan.running.store(false, Ordering::Release);
+            return JsonResult::err(e.to_string());
+        }
+    };
+    if !pb.is_dir() {
+        scan.scan.running.store(false, Ordering::Release);
+        return JsonResult::err("Path is not a directory");
     }
     let live = std::sync::Arc::new(parking_lot::Mutex::new(std::collections::VecDeque::new()));
     let scan_id = scan.scan_counter.fetch_add(1, Ordering::Relaxed) + 1;
@@ -1116,6 +1131,7 @@ pub(crate) fn search_tree(
                     "files": n.file_count,
                     "dirs": n.dir_count,
                 }));
+                if out.len() >= limit { break; }
             }
         }
         JsonResult::ok(serde_json::json!(out))
@@ -1140,6 +1156,7 @@ pub(crate) fn cancel_scan(state: State<AppState>) -> JsonResult {
 #[tauri::command]
 pub(crate) fn release_scan(state: State<AppState>) -> JsonResult {
     *state.scan.result.lock() = None;
+    *state.scan.cached_result.lock() = None;
     JsonResult::ok_empty()
 }
 

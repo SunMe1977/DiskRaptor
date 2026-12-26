@@ -722,10 +722,14 @@ pub async fn get_smart_status(app: tauri::AppHandle, device_id: String) -> JsonR
                 "S.M.A.R.T. data not available (is smartmontools installed, and does this disk support SMART?)",
             ),
         };
-        state
-            .smart_cache
-            .lock()
-            .insert(device_id.clone(), (std::time::Instant::now(), out.clone()));
+        // Evict expired entries before inserting so the cache doesn't grow
+        // without bound on long-running sessions.
+        const CACHE_TTL: std::time::Duration = std::time::Duration::from_secs(300);
+        {
+            let mut cache = state.smart_cache.lock();
+            cache.retain(|_, (when, _)| when.elapsed() < CACHE_TTL);
+            cache.insert(device_id.clone(), (std::time::Instant::now(), out.clone()));
+        }
         out
     }
     #[cfg(target_os = "macos")]

@@ -1,5 +1,7 @@
 ﻿(function () {
   "use strict";
+  // Sentinel used by the tree arena to mark a node with no parent (root).
+  const ROOT_PARENT = 4294967295;
   window.app = window.app || {};
 
   /**
@@ -36,10 +38,10 @@ window.app.initExport = function (refs) {
               const parts = [n.name];
               let p = n.parent;
               let safety = 0;
-              while (p !== 4294967295 && p !== undefined && safety < 1000) {
+              while (p !== ROOT_PARENT && p !== undefined && safety < 1000) {
                 const parent = nodes[p];
                 if (parent && parent.name) parts.unshift(parent.name);
-                p = parent ? parent.parent : 4294967295;
+                p = parent ? parent.parent : ROOT_PARENT;
                 safety++;
               }
               fullPath = scanPathVal + "/" + parts.join("/");

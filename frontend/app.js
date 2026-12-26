@@ -5,9 +5,23 @@
 (function () {
   "use strict";
 
+  // -- Debug logging helper -------------------------------------------
+  // Gated behind a debug flag so production console output stays clean.
+  // Set `window.__diskraptor_debug = true` (or localStorage item) to enable.
+  function debugLog(...args) {
+    const enabled =
+      window.__diskraptor_debug === true ||
+      (typeof localStorage !== "undefined" &&
+        localStorage.getItem("diskraptor_debug") === "1");
+    if (enabled) {
+      console.debug.apply(console, ["[DiskRaptor]"].concat(args));
+    }
+  }
+  window.app = window.app || {};
+  window.app.debugLog = debugLog;
 
   async function init() {
-    console.debug("DiskRaptor booting...");
+    debugLog("DiskRaptor booting...");
     const statusBar = document.querySelector(".status-bar");
 
     const bridgeReady = new Promise((resolve) => {
@@ -45,7 +59,7 @@
       try {
         const w = window.__TAURI__.window.getCurrentWindow();
         await w.maximize();
-      } catch (_) { /* intentional */ }
+      } catch (_) { console.warn("Window maximize failed"); }
       hideBootOverlay();
     } catch (err) {
       console.error("Tauri backend not connected:", err);
@@ -104,7 +118,7 @@
             if (lastToast) lastToast.appendChild(reloadBtn);
           }
         } else {
-          console.debug(
+          debugLog(
             "API version OK: " +
               apiVersion +
               " (app v" +
@@ -113,7 +127,7 @@
           );
         }
       } catch (e) {
-        console.debug("API version check failed:", e);
+        debugLog("API version check failed:", e);
       }
     })();
 
@@ -127,10 +141,8 @@
         if (res && res.status === "ok" && res.deleted > 0) {
           window.showToast("APFS cleanup: removed " + res.deleted + " old snapshot(s)", "success");
         }
-      } catch (_) { /* intentional */ }
+      } catch (_) { console.warn("APFS cleanup failed"); }
     })();
-
-    // -- IPC contract guard ------------------------------------------------
     // Wrap invoke so every response is validated against the documented shapes
     // in contracts.js. Log-only: a violation logs a console warning but never
     // throws, so a contract drift can never break the running app.
@@ -177,7 +189,7 @@
       }
     })();
 
-    console.debug("DiskRaptor initializing...");
+    debugLog("DiskRaptor initializing...");
 
     // -- Shared state ------------------------------------
     window.app = window.app || {};
@@ -210,39 +222,47 @@
        }
       };
 
-     // -- Delete helper: honors confirm_delete setting -----
-     window.app.deletePath = async function (path) {
-       try {
-         const s = await window.__TAURI__.invoke("load_settings", {});
-if (s && s.confirm_delete === false) {
-            // Confirmation disabled by user � proceed directly.
-            return window.__TAURI__.invoke("delete_path", { path });
-          }
-        } catch (_) { /* intentional */ }
-       if (!window.confirmDialog) {
-         return window.__TAURI__.invoke("delete_path", { path });
-       }
-       const ok = await window.confirmDialog(
-         window.t("confirm.move_trash_file") + path,
-       );
-        if (!ok) return { success: false, error: "cancelled" };
-        return window.__TAURI__.invoke("delete_path", { path });
-      };
-      window.app.deletePermanent = async function (path) {
+      // -- Delete helper: honors confirm_delete setting -----
+      // Shared confirmation logic so deletePath/deletePermanent don't duplicate
+      // the settings-load + confirm flow.
+      async function deleteWithConfirm(path, command, messageKey) {
+        let confirmDisabled = false;
         try {
           const s = await window.__TAURI__.invoke("load_settings", {});
-          if (s && s.confirm_delete === false) {
-return window.__TAURI__.invoke("delete_permanent", { path });
-           }
-} catch (_) {}
-         if (!window.confirmDialog) {
-          return window.__TAURI__.invoke("delete_permanent", { path });
+          confirmDisabled = s && s.confirm_delete === false;
+        } catch (e) {
+          console.warn("load_settings failed before delete:", e);
         }
-        const ok = await window.confirmDialog(
-          window.t("trash.delete_confirm"),
-        );
+        if (confirmDisabled) {
+          try {
+            return await window.__TAURI__.invoke(command, { path });
+          } catch (e) {
+            window.showToast(window.t("toast.failed").replace("{err}", e && e.message ? e.message : String(e)), "error");
+            throw e;
+          }
+        }
+        if (!window.confirmDialog) {
+          try {
+            return await window.__TAURI__.invoke(command, { path });
+          } catch (e) {
+            window.showToast(window.t("toast.failed").replace("{err}", e && e.message ? e.message : String(e)), "error");
+            throw e;
+          }
+        }
+        const ok = await window.confirmDialog(window.t(messageKey) + path);
         if (!ok) return { success: false, error: "cancelled" };
-        return window.__TAURI__.invoke("delete_permanent", { path });
+        try {
+          return await window.__TAURI__.invoke(command, { path });
+        } catch (e) {
+          window.showToast(window.t("toast.failed").replace("{err}", e && e.message ? e.message : String(e)), "error");
+          throw e;
+        }
+      }
+      window.app.deletePath = async function (path) {
+        return deleteWithConfirm(path, "delete_path", "confirm.move_trash_file");
+      };
+      window.app.deletePermanent = async function (path) {
+        return deleteWithConfirm(path, "delete_permanent", "trash.delete_confirm");
       };
       // Refresh the scan summary after a successful move-to-trash so the
       // stats panel, diagram, Top-Files table and tree stop showing deleted
@@ -342,7 +362,7 @@ return window.__TAURI__.invoke("delete_permanent", { path });
             )
             .forEach(function (el) { el.style.display = "none"; });
         }
-      } catch (e) { console.debug("[DiskRaptor]", e); }
+      } catch (e) { debugLog("[DiskRaptor]", e); }
     })();
 
     const loader = new ChunkLoader();
@@ -351,20 +371,22 @@ return window.__TAURI__.invoke("delete_permanent", { path });
     window.__treeView = treeView;
 
     // -- Column resize ------------------------------------
+    // Track listener references so they can be removed on teardown.
+    window.app.__colResizeListeners = [];
     (function () {
       let dragCol = null,
         startX = 0,
         startW = 0;
-      document.addEventListener("mousedown", function (e) {
+      const onMouseDown = function (e) {
         const handle = e.target.closest(".col-resize");
         if (!handle) return;
         dragCol = handle.parentElement;
         startX = e.clientX;
         startW = parseInt(dragCol.style.width) || dragCol.offsetWidth;
         e.preventDefault();
-      });
+      };
       let resizeRAF = null;
-      document.addEventListener("mousemove", function (e) {
+      const onMouseMove = function (e) {
         if (!dragCol) return;
         if (resizeRAF) return;
         resizeRAF = requestAnimationFrame(function () {
@@ -382,11 +404,19 @@ return window.__TAURI__.invoke("delete_permanent", { path });
             });
           }
         });
-      });
-      document.addEventListener("mouseup", function () {
+      };
+      const onMouseUp = function () {
         saveColWidths();
         dragCol = null;
-      });
+      };
+      document.addEventListener("mousedown", onMouseDown);
+      document.addEventListener("mousemove", onMouseMove);
+      document.addEventListener("mouseup", onMouseUp);
+      window.app.__colResizeListeners.push(
+        ["mousedown", onMouseDown],
+        ["mousemove", onMouseMove],
+        ["mouseup", onMouseUp],
+      );
     })();
 
     // Persist tree column widths across sessions.
@@ -515,6 +545,7 @@ window.app.storeUrl = function () {
     // -- Accessibility: keep aria-expanded in sync with each dropdown's
     //    .active class (menus are shown/hidden purely via that class). --
     (function syncDropdownAria() {
+      window.app.__dropdownObservers = window.app.__dropdownObservers || [];
       const triggers = {
         "drive-menu": "btn-drive",
         "fav-menu": "btn-fav",
@@ -531,10 +562,12 @@ window.app.storeUrl = function () {
             String(menu.classList.contains("active")),
           );
         };
-        new MutationObserver(sync).observe(menu, {
+        const obs = new MutationObserver(sync);
+        obs.observe(menu, {
           attributes: true,
           attributeFilter: ["class"],
         });
+        window.app.__dropdownObservers.push(obs);
         sync();
       });
     })();
@@ -567,10 +600,12 @@ window.app.storeUrl = function () {
       }
 
       targets.forEach(function (ov) {
-        new MutationObserver(check).observe(ov, {
+        const obs = new MutationObserver(check);
+        obs.observe(ov, {
           attributes: true,
           attributeFilter: ["class", "style"],
         });
+        window.app.__dropdownObservers.push(obs);
       });
       // Also trap while settings is toggled via style.display changes.
       check();
@@ -750,6 +785,7 @@ await doCheck();
 
      // -- Low disk space warning (emitted by the backend) ---------
      if (window.__TAURI__ && window.__TAURI__.event && window.__TAURI__.event.listen) {
+      let __lowDiskUnlisten = null;
       window.__TAURI__.event
         .listen("low-disk-space", function (ev) {
           const msg = (ev && ev.payload) || "";
@@ -757,7 +793,39 @@ await doCheck();
             window.showToast("? Low disk space: " + msg, "warning");
           }
         })
+        .then(function (unlisten) {
+          __lowDiskUnlisten = unlisten;
+        })
         .catch(function () {});
+      // Unsubscribe on page unload.
+      window.addEventListener("beforeunload", function () {
+        if (__lowDiskUnlisten) {
+          try { __lowDiskUnlisten(); } catch (_) {}
+        }
+        // Clean up column-resize listeners.
+        if (window.app.__colResizeListeners) {
+          window.app.__colResizeListeners.forEach(function (pair) {
+            try { document.removeEventListener(pair[0], pair[1]); } catch (_) {}
+          });
+        }
+        // Disconnect dropdown aria observers.
+        if (window.app.__dropdownObservers) {
+          window.app.__dropdownObservers.forEach(function (obs) {
+            try { obs.disconnect(); } catch (_) {}
+          });
+        }
+        // Remove scan-complete listener.
+        if (window.app.__scanCompleteListener) {
+          try { window.removeEventListener("scan-complete", window.app.__scanCompleteListener); } catch (_) {}
+        }
+        // Clear scheduled-reports interval.
+        if (window.app.__schedIntervalId) {
+          try { clearInterval(window.app.__schedIntervalId); } catch (_) {}
+        }
+        if (window.app.__schedTimeoutId) {
+          try { clearTimeout(window.app.__schedTimeoutId); } catch (_) {}
+        }
+      });
     }
 
     // Set default scan path to user home after init and DOM binding.
@@ -1084,6 +1152,10 @@ await doCheck();
         window.__TAURI__.invoke("save_settings", { settings: { diagram_mode: mode } }).catch(function () {});
         if (mode === "galaxy") {
           if (diagramContainer) diagramContainer.style.display = "none";
+          // Release the diagram renderer's theme observer while galaxy is active.
+          if (window.__diagram && typeof window.__diagram.destroy === "function") {
+            window.__diagram.destroy();
+          }
           if (galaxyContainer) {
             galaxyContainer.style.display = "block";
             void galaxyContainer.offsetHeight;
@@ -1267,13 +1339,15 @@ await doCheck();
 
       // --- Scheduled reports ---
       let schedRunning = "";
-      window.addEventListener("scan-complete", function (e) {
+      const onScanComplete = function (e) {
         const p = e && e.detail && e.detail.path;
         if (p && p === schedRunning) {
           schedRunning = "";
           scheduledExport(e.detail.stats);
         }
-      });
+      };
+      window.app.__scanCompleteListener = onScanComplete;
+      window.addEventListener("scan-complete", onScanComplete);
       function scheduledExport(stats) {
         try {
           const rows = ((stats && stats.top_files) || []).slice(0, 20).map(function (f) {
@@ -1321,8 +1395,8 @@ await doCheck();
         btnScan.click();
       }
       // Check at startup (delayed) and hourly.
-      setTimeout(checkScheduledReports, 30000);
-      setInterval(checkScheduledReports, 3600000);
+      window.app.__schedTimeoutId = setTimeout(checkScheduledReports, 30000);
+      window.app.__schedIntervalId = setInterval(checkScheduledReports, 3600000);
     })();
 
     // Restore the saved diagram mode on startup. The Galaxy view is opt-in:
