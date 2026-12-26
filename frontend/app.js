@@ -398,10 +398,11 @@
             dragCol,
           );
           if (colIdx >= 0) {
-            document.querySelectorAll(".tree-row").forEach(function (row) {
-              const cell = row.children[colIdx];
+            const rows = document.querySelectorAll(".tree-row");
+            for (let ri = 0; ri < rows.length; ri++) {
+              const cell = rows[ri].children[colIdx];
               if (cell) cell.style.width = w - 8 + "px";
-            });
+            }
           }
         });
       };
@@ -419,7 +420,8 @@
       );
     })();
 
-    // Persist tree column widths across sessions.
+    // Persist tree column widths across sessions (debounced).
+    let colWidthSaveTimer = null;
     function saveColWidths() {
       const widths = {};
       document.querySelectorAll("#tree-header .tree-col-sort").forEach(function (c) {
@@ -427,16 +429,22 @@
         if (w) widths[c.dataset.col] = w;
       });
       if (Object.keys(widths).length === 0) return;
-      window.__TAURI__
-        .invoke("load_settings", {})
-        .then(function (s) {
-          const layout = (s && s.layout) || {};
-          layout.col_widths = widths;
-          return window.__TAURI__.invoke("save_settings", {
-            settings: { layout: layout },
-          });
-        })
-        .catch(function () {});
+      if (colWidthSaveTimer) clearTimeout(colWidthSaveTimer);
+      colWidthSaveTimer = setTimeout(function () {
+        // Load-then-merge so other `layout` keys (left_width, diag_height,
+        // topfiles_height) are preserved — save_settings does a shallow merge.
+        window.__TAURI__
+          .invoke("load_settings", {})
+          .then(function (s) {
+            const layout = (s && s.layout) || {};
+            layout.col_widths = widths;
+            return window.__TAURI__.invoke("save_settings", {
+              settings: { layout: layout },
+            });
+          })
+          .catch(function () {});
+        colWidthSaveTimer = null;
+      }, 300);
     }
     window.__TAURI__
       .invoke("load_settings", {})
@@ -1075,24 +1083,20 @@ await doCheck();
           "galaxyview/camera.js",
           "galaxyview.js",
         ];
-        let loaded = 0;
-        let failedAny = false;
-        scripts.forEach(function (src) {
-          var s = document.createElement("script");
-          // Modules capture config and their namespace when evaluated.
-          s.async = false;
-          s.src = src;
-          s.onload = function () {
-            loaded++;
-            if (loaded === scripts.length) check();
-          };
-          s.onerror = function () {
-            failedAny = true;
-            console.error("Failed to load galaxy script:", src);
-            loaded++;
-            if (loaded === scripts.length) check();
-          };
-          document.head.appendChild(s);
+        const loadOne = function (src) {
+          return new Promise(function (resolve, reject) {
+            var s = document.createElement("script");
+            s.async = false;
+            s.src = src;
+            s.onload = resolve;
+            s.onerror = reject;
+            document.head.appendChild(s);
+          });
+        };
+        Promise.all(scripts.map(loadOne)).then(function () {
+          check();
+        }).catch(function () {
+          check();
         });
         function check() {
           if (window.GalaxyView && window.GalaxyView.GalaxyView) {

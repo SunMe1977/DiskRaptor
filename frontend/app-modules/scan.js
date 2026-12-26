@@ -175,22 +175,20 @@ window.app.initScan = function (refs) {
       btnCancel.disabled = false;
       btnExport.disabled = true;
 
-      // Save to scan history
+      // Save to scan history (dedupe, keep most-recent 10).
       (async function () {
         try {
-          const s = await window.__TAURI__.invoke("load_settings", {});
-          let hist = (s && s.scan_history) || [];
-          if (path && hist[0] !== path) {
-            hist = [path]
-              .concat(
-                hist.filter(function (h) {
-                  return h !== path;
-                }),
-              )
-              .slice(0, 10);
-            await window.__TAURI__.invoke("save_settings", {
-              settings: { scan_history: hist },
-            });
+          if (path) {
+            const s = await window.__TAURI__.invoke("load_settings", {});
+            let hist = (s && s.scan_history) || [];
+            if (hist[0] !== path) {
+              hist = [path]
+                .concat(hist.filter(function (h) { return h !== path; }))
+                .slice(0, 10);
+              await window.__TAURI__.invoke("save_settings", {
+                settings: { scan_history: hist },
+              });
+            }
           }
         } catch (e) { console.debug("[DiskRaptor]", e); }
       })();
@@ -409,18 +407,23 @@ window.app.initScan = function (refs) {
           if (scrollEl) scrollEl.appendChild(live);
         }
         const arr = Array.isArray(entries) ? entries : [];
-        let html =
-          '<div style="color:var(--text-muted);font-size:11px;margin-bottom:6px;">\u23F3 ' +
-          (window.__ || function (s) { return s; })("progress.live_scan").replace("{count}", arr.length) +
-          "</div>";
         const shown = arr.slice(-500);
-        for (let i = shown.length - 1; i >= 0; i--) {
-          html +=
-            '<div style="display:flex;align-items:center;gap:6px;padding:2px 0;color:var(--text-secondary);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">\uD83D\uDCC4 <span>' +
-            escLive(shown[i]) +
-            "</span></div>";
+        // DOM patching: only update text content, don't rebuild innerHTML
+        const items = live.children;
+        if (items.length !== shown.length) {
+          live.innerHTML = '';
+          for (let i = 0; i < shown.length; i++) {
+            const d = document.createElement("div");
+            d.style.cssText = "display:flex;align-items:center;gap:6px;padding:2px 0;color:var(--text-secondary);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;";
+            d.innerHTML = "\uD83D\uDCC4 <span>" + escLive(shown[i]) + "</span>";
+            live.appendChild(d);
+          }
+        } else {
+          for (let i = 0; i < shown.length; i++) {
+            const d = items[i];
+            d.querySelector("span").textContent = escLive(shown[i]);
+          }
         }
-        live.innerHTML = html;
       }
 
       function hideLiveTree() {
@@ -573,7 +576,7 @@ window.app.initScan = function (refs) {
           _lastProgressRender = now;
 
           const rawDisplay = document.getElementById("progress-raw");
-          if (rawDisplay) {
+          if (rawDisplay && window.app && window.app.debugLog) {
             try {
               rawDisplay.textContent =
                 "raw: " + JSON.stringify(p).substring(0, 150);
@@ -748,7 +751,7 @@ window.app.initScan = function (refs) {
           // Fallback poll every 1.5s in case events are lost.
           let pollFailures = 0;
           while (!scanDone) {
-            await sleep(1500);
+            await sleep(3000);
             if (scanDone) break;
             const p = await window.__TAURI__
               .invoke("get_scan_progress", { scanId: scanId })
@@ -902,26 +905,22 @@ window.app.initScan = function (refs) {
           showCleanupPanel();
         }
 
-        // If the scan reported errors (e.g. permission denied, or the scan
-        // thread failed), surface them via a clickable badge that opens a
-        // detail list instead of a silent empty tree.
-        try {
-          const prog2 = await window.__TAURI__.invoke("get_scan_progress", { scanId: scanId });
-          const errs = (prog2 && prog2.data && prog2.data.errors) ||
-                       (prog2 && prog2.errors) || [];
-          timeoutDiagnostic = errs.find(function (e) { return String(e).startsWith("TIMEOUT: "); }) || timeoutDiagnostic;
-          if (Array.isArray(errs) && errs.length > 0) {
-            const first = String(localizeScanError(timeoutDiagnostic || errs[0]));
-            partialMessage = (partialMessage ? partialMessage + " " : "") +
-              tKey("status.scan_finished_errors") + first.substring(0, 200);
-            // Errors are surfaced persistently via the status bar and the
-            // floating ⚠ badge — no transient "permission denied" toast, which
-            // popped up briefly on every scan of a protected/system folder and
-            // visually disturbed the scan window right as results rendered.
-            const summary = (prog2 && prog2.data && prog2.data.errors_summary) || (prog2 && prog2.errors_summary) || null;
-            showErrorBadge(errs, summary);
-          }
-        } catch (e) { console.debug("[DiskRaptor]", e); }
+        // If the scan reported errors, surface them via the error badge.
+        // Errors come from the cached result already fetched above — no
+        // duplicate get_scan_progress IPC needed.
+        if (finalProgress && finalProgress.errors) {
+          try {
+            const errs = finalProgress.errors || [];
+            timeoutDiagnostic = errs.find(function (e) { return String(e).startsWith("TIMEOUT: "); }) || timeoutDiagnostic;
+            if (Array.isArray(errs) && errs.length > 0) {
+              const first = String(localizeScanError(timeoutDiagnostic || errs[0]));
+              partialMessage = (partialMessage ? partialMessage + " " : "") +
+                tKey("status.scan_finished_errors") + first.substring(0, 200);
+              const summary = (finalProgress.errors_summary) || null;
+              showErrorBadge(errs, summary);
+            }
+          } catch (e) { console.debug("[DiskRaptor]", e); }
+        }
         if (term === "timed_out" && !timeoutDiagnostic) timeoutDiagnostic = partialMessage;
 
         if (partialMessage) {

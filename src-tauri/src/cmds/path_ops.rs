@@ -155,69 +155,66 @@ fn read_protected_folders() -> Vec<std::path::PathBuf> {
         .unwrap_or_default()
         .join("diskraptor")
         .join("settings.json");
-    let Ok(s) = std::fs::read_to_string(&cfg) else {
-        return Vec::new();
-    };
-    let Ok(v) = serde_json::from_str::<serde_json::Value>(&s) else {
-        return Vec::new();
-    };
-    v.get("protectedFolders")
-        .and_then(|a| a.as_array())
-        .map(|a| {
-            a.iter()
-                .filter_map(|x| x.as_str())
-                .map(|s| s.trim())
-                .filter(|s| !s.is_empty())
-                .map(std::path::PathBuf::from)
-                .collect()
+    std::fs::read_to_string(&cfg)
+        .ok()
+        .and_then(|s| serde_json::from_str::<serde_json::Value>(&s).ok())
+        .and_then(|v| {
+            v.get("protectedFolders")
+                .and_then(|a| a.as_array())
+                .map(|a| {
+                    a.iter()
+                        .filter_map(|x| x.as_str())
+                        .map(|s| s.trim())
+                        .filter(|s| !s.is_empty())
+                        .map(std::path::PathBuf::from)
+                        .collect::<Vec<_>>()
+                })
         })
         .unwrap_or_default()
 }
 
 /// Is `candidate` equal to one of `bases`, or nested anywhere beneath it?
-/// Case-insensitive on Windows.
-fn path_is_protected(candidate: &std::path::Path, bases: &[std::path::PathBuf]) -> bool {
+/// Case-insensitive on Windows. Bases must be pre-normalized.
+fn path_is_protected(candidate: &std::path::Path, bases: &[ProtectedBase]) -> bool {
     if bases.is_empty() {
         return false;
     }
-    let norm = |p: &std::path::Path| -> String {
-        // Strip the `\\?\` / `\\?\UNC\` verbatim prefix so a canonical path from
-        // the delete pipeline still matches a protected folder entered by hand.
-        #[cfg(target_os = "windows")]
-        let p = strip_verbatim_prefix(p);
-        #[cfg(not(target_os = "windows"))]
-        let p = p.to_path_buf();
-        let s = p.to_string_lossy();
-        #[cfg(target_os = "windows")]
-        {
-            s.to_lowercase()
-        }
-        #[cfg(not(target_os = "windows"))]
-        {
-            s.to_string()
-        }
-    };
-    let c = norm(candidate);
-    let c = c.trim_end_matches(['/', '\\']);
+    #[cfg(target_os = "windows")]
+    let cand = strip_verbatim_prefix(candidate).to_string_lossy().to_lowercase();
+    #[cfg(not(target_os = "windows"))]
+    let cand = candidate.to_string_lossy();
+    let c = cand.trim_end_matches(['/', '\\']);
     for b in bases {
-        let mut base = norm(b);
-        base = base.trim_end_matches(['/', '\\']).to_string();
-        if base.is_empty() {
-            continue;
-        }
-        if c == base {
+        if c == b.exact {
             return true;
         }
-        let sep = if cfg!(target_os = "windows") {
-            "\\"
-        } else {
-            "/"
-        };
-        if c.starts_with(&format!("{}{}", base, sep)) {
+        if c.starts_with(&b.with_sep) {
             return true;
         }
     }
     false
+}
+
+/// Pre-normalized protected folder: exact match string and with-separator prefix.
+struct ProtectedBase {
+    exact: String,
+    with_sep: String,
+}
+
+fn normalize_base(p: &std::path::Path) -> Option<ProtectedBase> {
+    #[cfg(target_os = "windows")]
+    let s = strip_verbatim_prefix(p).to_string_lossy().to_lowercase();
+    #[cfg(not(target_os = "windows"))]
+    let s = p.to_string_lossy();
+    let trimmed = s.trim_end_matches(['/', '\\']);
+    if trimmed.is_empty() {
+        return None;
+    }
+    let sep = if cfg!(target_os = "windows") { "\\" } else { "/" };
+    Some(ProtectedBase {
+        exact: trimmed.to_string(),
+        with_sep: format!("{}{}", trimmed, sep),
+    })
 }
 
 fn protected_delete_error(path: &str) -> Option<DiskRaptorError> {
@@ -225,15 +222,16 @@ fn protected_delete_error(path: &str) -> Option<DiskRaptorError> {
     if list.is_empty() {
         return None;
     }
+    let bases: Vec<ProtectedBase> = list.iter().filter_map(|b| normalize_base(b)).collect();
+    if bases.is_empty() {
+        return None;
+    }
     let pb = std::path::PathBuf::from(path);
-    for b in &list {
-        if path_is_protected(&pb, std::slice::from_ref(b)) {
-            return Some(DiskRaptorError::ProtectedPath(format!(
-                "{} is inside a protected folder ({}). Remove the protection in Settings first.",
-                path,
-                b.display()
-            )));
-        }
+    if path_is_protected(&pb, &bases) {
+        return Some(DiskRaptorError::ProtectedPath(format!(
+            "{} is inside a protected folder. Remove the protection in Settings first.",
+            path
+        )));
     }
     None
 }
@@ -266,7 +264,11 @@ pub(crate) fn delete_path(path: String) -> JsonResult {
             // for user-selected files; the osascript/Finder path is not allowed.
             return JsonResult::err("Could not move to trash in sandbox");
         }
-        let escaped = path.replace('\\', "\\\\").replace('"', "\\\"");
+        let escaped: String = path.chars().flat_map(|c| match c {
+            '\\' => "\\\\".chars(),
+            '"' => "\\\"".chars(),
+            c => std::iter::once(c),
+        }).collect();
         if let Ok(s) = std::process::Command::new("osascript")
             .args([
                 "-e",
@@ -1023,7 +1025,10 @@ mod tests {
         let base = std::env::temp_dir().join("diskraptor_protected_photos");
         let nested = base.join("holidays").join("img.jpg");
         let sibling = std::env::temp_dir().join("diskraptor_protected_photos_backup");
-        let bases = vec![base.clone()];
+        let bases: Vec<ProtectedBase> = vec![base.clone()]
+            .into_iter()
+            .filter_map(|b| normalize_base(&b))
+            .collect();
         assert!(path_is_protected(&base, &bases));
         assert!(path_is_protected(&nested, &bases));
         assert!(
@@ -1038,7 +1043,10 @@ mod tests {
         assert!(!path_is_protected(&std::env::temp_dir(), &[]));
         #[cfg(target_os = "windows")]
         {
-            let bases = vec![std::path::PathBuf::from("C:\\Users\\Me\\Photos")];
+            let bases: Vec<ProtectedBase> = vec![std::path::PathBuf::from("C:\\Users\\Me\\Photos")]
+                .into_iter()
+                .filter_map(|b| normalize_base(&b))
+                .collect();
             assert!(path_is_protected(
                 &std::path::PathBuf::from("c:\\users\\me\\photos\\a.jpg"),
                 &bases
@@ -1228,7 +1236,10 @@ mod tests {
     #[test]
     #[cfg(target_os = "windows")]
     fn path_is_protected_handles_verbatim_prefix() {
-        let bases = vec![std::path::PathBuf::from(r"C:\Users\Me\Photos")];
+        let bases: Vec<ProtectedBase> = vec![std::path::PathBuf::from(r"C:\Users\Me\Photos")]
+            .into_iter()
+            .filter_map(|b| normalize_base(&b))
+            .collect();
         // A canonicalized (verbatim) path must still match the protected folder.
         assert!(path_is_protected(
             &std::path::PathBuf::from(r"\\?\C:\Users\Me\Photos\a.jpg"),

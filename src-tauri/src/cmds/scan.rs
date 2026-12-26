@@ -26,11 +26,11 @@ pub(crate) fn scan_config(
     live: LiveEntries,
     live_cap: usize,
 ) -> (scanner::walker::ScanConfig, Arc<Mutex<Vec<String>>>) {
-    let errors = Arc::new(Mutex::new(Vec::new()));
+    let errors = Arc::new(Mutex::new(Vec::with_capacity(64)));
     // Clamp live_cap to reasonable bounds: at least 1, at most 50_000
     let live_cap = live_cap.clamp(1, 50_000);
     let cfg = scanner::walker::ScanConfig {
-        root_path: path.into(),
+        root_path: path.to_string(),
         follow_symlinks,
         scan_timeout_secs: timeout_secs,
         errors: errors.clone(),
@@ -62,7 +62,7 @@ fn progress_channel() -> (
     let callback = Box::new(move |files: u64, dirs: u64, bytes: u64, msg: &str| {
         // Progress is lossy by design; a blocked coordinator must not stall I/O
         // workers or build an unbounded queue. Final totals come from the result.
-        let _ = tx.try_send((files, dirs, bytes, msg.to_owned()));
+        let _ = tx.try_send((files, dirs, bytes, msg.to_string()));
     });
     (callback, rx)
 }

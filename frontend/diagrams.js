@@ -640,6 +640,7 @@ class DiagramRenderer {
       index: i,
     }));
     this.files.sort((a, b) => b.size - a.size);
+    this._cachedTotalSize = this.files.reduce((s, f) => s + f.size, 0);
     this._entered = false;
     this._userZoom = false;
     // Delay resize+fit so container has final layout dimensions, then reveal
@@ -699,7 +700,7 @@ class DiagramRenderer {
     const cx = margin + pieArea / 2;
     const cy = h / 2;
     const radius = Math.min(pieArea / 2, cy) - 4;
-    const totalSize = this.files.reduce((s, f) => s + f.size, 1);
+    const totalSize = this._cachedTotalSize || this.files.reduce((s, f) => s + f.size, 1);
     const colors = this._colors();
 
     // ── Micro‑Scatter → Reassemble ───────────────────────
@@ -878,7 +879,7 @@ class DiagramRenderer {
   // ── Treemap: Squarified Algorithm ───────────────────
   _drawTreemap(w, h) {
     const ctx = this.ctx;
-    const totalSize = this.files.reduce((s, f) => s + f.size, 1);
+    const totalSize = this._cachedTotalSize || this.files.reduce((s, f) => s + f.size, 1);
     const colors = this._colors();
     const titleH = 18;
     const margin = 4;

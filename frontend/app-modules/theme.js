@@ -71,18 +71,22 @@ window.app.initTheme = async function (getSetting, setSetting) {
       });
     });
     // Default diagram style on fresh install: "fairy". The diagram instance
-    // is created shortly after initTheme runs, so poll for it briefly.
+    // is created shortly after initTheme runs; observe once instead of polling.
     getSetting("diagram_theme", "fairy").then(function (saved) {
       const valid = ["default", "forest", "desert", "ice", "fairy"];
       const theme = valid.indexOf(saved) >= 0 ? saved : "fairy";
-      let tries = 0;
-      (function poll() {
+      const obs = new MutationObserver(function () {
         if (window.__diagram) {
           applyDiagramTheme(theme);
-          return;
+          obs.disconnect();
         }
-        if (++tries < 60) setTimeout(poll, 50);
-      })();
+      });
+      obs.observe(window, { childList: true, subtree: true });
+      // Fallback: check immediately in case __diagram already exists.
+      if (window.__diagram) {
+        applyDiagramTheme(theme);
+        obs.disconnect();
+      }
     });
   };
 })();

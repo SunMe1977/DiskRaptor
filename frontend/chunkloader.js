@@ -70,6 +70,9 @@ async loadChunk(chunkIndex) {
       typeof chunk.start_index === "number"
         ? chunk.start_index
         : chunkIndex * this.chunkSize;
+    // Batch nameIndex and parentMap updates to reduce Map rehashing.
+    const nameBatch = [];
+    const parentBatch = [];
     for (let i = 0; i < chunk.nodes.length; i++) {
       const arenaIdx = baseIdx + i;
       if (arenaIdx >= this.totalNodes) {
@@ -80,22 +83,30 @@ async loadChunk(chunkIndex) {
       node._arenaIndex = arenaIdx;
       this.allNodes[arenaIdx] = node;
 
-      // Name index (lowercase name -> arena indices) so node lookups by name
-      // never need a linear scan over allNodes.
-      const key = (node.name || "").toLowerCase();
+      if (node.name) {
+        nameBatch.push({ key: (node.name).toLowerCase(), idx: arenaIdx });
+      }
+      if (node.parent !== 4294967295) {
+        parentBatch.push({ parent: node.parent, idx: arenaIdx });
+      }
+    }
+    // Flush nameIndex batch
+    for (const { key, idx } of nameBatch) {
       let idxs = this.nameIndex.get(key);
       if (!idxs) {
         idxs = [];
         this.nameIndex.set(key, idxs);
       }
-      idxs.push(arenaIdx);
-
-      if (node.parent !== 4294967295) {
-        if (!this.parentMap.has(node.parent)) {
-          this.parentMap.set(node.parent, []);
-        }
-        this.parentMap.get(node.parent).push(arenaIdx);
+      idxs.push(idx);
+    }
+    // Flush parentMap batch
+    for (const { parent, idx } of parentBatch) {
+      let idxs = this.parentMap.get(parent);
+      if (!idxs) {
+        idxs = [];
+        this.parentMap.set(parent, idxs);
       }
+      idxs.push(idx);
     }
 
     this.loadedChunks.add(chunkIndex);

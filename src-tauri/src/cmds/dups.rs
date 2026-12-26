@@ -139,7 +139,7 @@ pub(crate) fn find_duplicates(path: String, app: tauri::AppHandle) -> JsonResult
             // concurrent change *without* re-reading files whose head hash already
             // covered the whole file. jwalk parallelizes the directory I/O.
             let mut by_size: std::collections::HashMap<u64, Vec<Candidate>> =
-                std::collections::HashMap::new();
+                std::collections::HashMap::with_capacity(4096);
             let mut scanned: u64 = 0;
             // Throttle the "currently examined file" progress string: a lock + String
             // allocation per file is pure overhead for a value the UI polls at ~1 Hz.
@@ -211,7 +211,7 @@ pub(crate) fn find_duplicates(path: String, app: tauri::AppHandle) -> JsonResult
                     .collect()
             });
             let mut by_hash: std::collections::HashMap<(u64, u64), Vec<Candidate>> =
-                std::collections::HashMap::new();
+                std::collections::HashMap::with_capacity(hashed.len());
             for ((bytes_read, hash), p, len0, mtime0) in hashed {
                 by_hash
                     .entry((bytes_read, hash))
@@ -272,14 +272,18 @@ pub(crate) fn find_duplicates(path: String, app: tauri::AppHandle) -> JsonResult
                     }));
                 }
             }
-            groups.sort_by(|a, b| {
-                b["wasted"]
-                    .as_u64()
-                    .unwrap_or(0)
-                    .cmp(&a["wasted"].as_u64().unwrap_or(0))
-            });
-            // Cap in-memory groups to prevent unbounded memory growth on
-            // directories with millions of duplicate groups.
+            // Precompute sort keys to avoid repeated serde_json lookups in closure.
+            let mut scored: Vec<(u64, serde_json::Value)> = groups
+                .into_iter()
+                .filter_map(|g| g.get("wasted").and_then(|v| v.as_u64()).map(|w| (w, g)))
+                .collect();
+            scored.sort_by(|a, b| b.0.cmp(&a.0));
+            let mut groups: Vec<serde_json::Value> = scored.into_iter().map(|(_, g)| g).collect();
+            let mut wasted_total: u64 = 0;
+            for g in &groups {
+                wasted_total += g["wasted"].as_u64().unwrap_or(0);
+            }
+            *st.dup.wasted_bytes.lock() = wasted_total;
             if groups.len() > DupState::MAX_GROUPS {
                 groups.truncate(DupState::MAX_GROUPS);
             }

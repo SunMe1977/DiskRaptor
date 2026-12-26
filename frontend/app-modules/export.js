@@ -29,7 +29,7 @@ window.app.initExport = function (refs) {
         const topN = choice.topN > 0 ? Math.min(choice.topN, nodes.length) : nodes.length;
 
         if (fmt === "CSV") {
-          let csv = "Path,Size,File Count,Dir Count,Type\n";
+          const rows = ["Path,Size,File Count,Dir Count,Type\n"];
           for (let ni = 0; ni < topN; ni++) {
             const n = nodes[ni];
             if (!n) continue;
@@ -48,17 +48,13 @@ window.app.initExport = function (refs) {
             }
             const esc = function (v) {
               let s = String(v);
-              // Formula injection: a cell starting with =, +, -, @ (or a
-              // tab/CR before one) executes as a formula when the CSV is
-              // opened in a spreadsheet. A file literally named
-              // "=cmd|..." in a scanned tree must stay inert text.
               if (/^[=+\-@\t\r]/.test(s)) s = "'" + s;
               if (s.indexOf(",") >= 0 || s.indexOf('"') >= 0 || s.indexOf("\n") >= 0 || s.indexOf("\r") >= 0) {
                 return '"' + s.replace(/"/g, '""') + '"';
               }
               return s;
             };
-            csv +=
+            rows.push(
               esc(fullPath) +
               "," +
               (n.size || 0) +
@@ -68,14 +64,15 @@ window.app.initExport = function (refs) {
               (n.dir_count || 0) +
               "," +
               (n.node_type === 1 ? "File" : "Directory") +
-              "\n";
+              "\n"
+            );
           }
-          downloadBlob(new Blob([csv], { type: "text/csv" }), "diskraptor-export-" + Date.now() + ".csv");
+          downloadBlob(new Blob([rows.join("")], { type: "text/csv" }), "diskraptor-export-" + Date.now() + ".csv");
         } else if (fmt === "JSON") {
           const allNodes = nodes.slice(0, topN).map(function (n, i) {
             return { index: i, name: n && n.name, size: n && n.size, file_count: n && n.file_count, dir_count: n && n.dir_count, type: n && n.node_type === 1 ? "File" : "Directory" };
           });
-          const safeStats = stats ? JSON.parse(JSON.stringify(stats)) : {};
+          const safeStats = stats || {};
           const json = JSON.stringify(
             {
               export_time: new Date().toISOString(),
@@ -88,16 +85,17 @@ window.app.initExport = function (refs) {
           );
           downloadBlob(new Blob([json], { type: "application/json" }), "diskraptor-export-" + Date.now() + ".json");
         } else {
-          let fileRows = "";
+          const fileRows = [];
           for (let ni = 0; ni < topN && ni < 500; ni++) {
             const hn = nodes[ni];
             if (!hn) continue;
-            fileRows +=
+            fileRows.push(
               "<tr><td>" +
               escHtml(hn.name || "") +
               "</td><td>" +
               (hn.size || 0) +
-              "</td></tr>\n";
+              "</td></tr>\n"
+            );
           }
           let chartData = "";
           try {
@@ -105,27 +103,28 @@ window.app.initExport = function (refs) {
             chartData = svg ? svg.toDataURL() : "";
           } catch (e) { console.debug("[DiskRaptor]", e); }
           const summaryBlock = includeSummary
-            ? '<div style="margin:16px 0;padding:12px 14px;background:#f6f8fa;border:1px solid #e5e7eb;border-radius:8px;">' +
-              '<strong>Summary</strong><br/>' +
-              'Files: ' + (stats.total_files || 0) + '<br/>' +
-              'Dirs: ' + (stats.total_dirs || 0) + '<br/>' +
-              'Size: ' + (stats.size_human || '0 B') +
-              '</div>'
+            ? ['<div style="margin:16px 0;padding:12px 14px;background:#f6f8fa;border:1px solid #e5e7eb;border-radius:8px;">',
+              '<strong>Summary</strong><br/>',
+              'Files: ' + (stats.total_files || 0) + '<br/>',
+              'Dirs: ' + (stats.total_dirs || 0) + '<br/>',
+              'Size: ' + (stats.size_human || '0 B'),
+              '</div>'].join("")
             : "";
           const chartBlock = includeChart && chartData
             ? '<div style="margin:16px 0;"><img src="' + chartData + '" style="max-width:600px;border-radius:8px;border:1px solid #e5e7eb;"></div>'
             : "";
           const brand = "DiskRaptor";
-          const htmlReport =
-            '<!DOCTYPE html><html><head><meta charset="utf-8"><title>' + brand + ' Report</title><style>body{font-family:sans-serif;margin:20px;color:#333}h1{color:#2ea043}table{border-collapse:collapse;width:100%}th,td{padding:6px 10px;text-align:left;border-bottom:1px solid #eee}th{background:#f5f5f5}</style></head><body>' +
-            "<h1>🦖 " + brand + " Report</h1>" +
-            "<p>Path: " + escHtml(scanPathVal) + "</p>" +
-            summaryBlock +
-            chartBlock +
-            "<h2>Files</h2><table><tr><th>Name</th><th>Size</th></tr>" +
-            fileRows +
-            "</table>" +
-            '<p style="color:#999;font-size:11px;margin-top:20px;">Generated by ' + brand + "</p></body></html>";
+          const htmlReport = [
+            '<!DOCTYPE html><html><head><meta charset="utf-8"><title>' + brand + ' Report</title><style>body{font-family:sans-serif;margin:20px;color:#333}h1{color:#2ea043}table{border-collapse:collapse;width:100%}th,td{padding:6px 10px;text-align:left;border-bottom:1px solid #eee}th{background:#f5f5f5}</style></head><body>',
+            "<h1>🦖 " + brand + " Report</h1>",
+            "<p>Path: " + escHtml(scanPathVal) + "</p>",
+            summaryBlock,
+            chartBlock,
+            "<h2>Files</h2><table><tr><th>Name</th><th>Size</th></tr>",
+            fileRows.join(""),
+            "</table>",
+            '<p style="color:#999;font-size:11px;margin-top:20px;">Generated by ' + brand + "</p></body></html>",
+          ].join("");
           downloadBlob(new Blob([htmlReport], { type: "text/html" }), "diskraptor-report-" + Date.now() + ".html");
         }
         const statusBarEl = document.querySelector(".status-bar");

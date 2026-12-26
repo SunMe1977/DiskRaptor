@@ -15,6 +15,7 @@ class TreeView {
   constructor(containerId, chunkLoader) {
     this.loader = chunkLoader;
     this.visibleNodes = [];
+    this._keyboardIdx = null;
     this.expanded = new Set();
     this.selectedIndex = null;
     this.selectedIndices = [];
@@ -204,34 +205,43 @@ class TreeView {
       const filter = document.getElementById("tree-filter");
       if (filter && document.activeElement === filter) return;
       if (self.visibleNodes.length === 0) return;
-      let cur = self.selectedIndex;
-      if (cur === null || cur === undefined) cur = self.visibleNodes[0];
-      let idx = self.visibleNodes.indexOf(cur);
-      if (idx === -1) idx = 0;
+      // Use cached selectedIndex instead of O(n) indexOf
+      let idx = self._keyboardIdx;
+      if (idx === null || idx === undefined || idx < 0 || idx >= self.visibleNodes.length) {
+        idx = self.visibleNodes.indexOf(self.selectedIndex);
+        if (idx === -1) idx = 0;
+        self._keyboardIdx = idx;
+      }
       if (e.key === "ArrowDown") {
         e.preventDefault();
         idx = Math.min(idx + 1, self.visibleNodes.length - 1);
         self.select(self.visibleNodes[idx]);
+        self._keyboardIdx = idx;
       } else if (e.key === "ArrowUp") {
         e.preventDefault();
         idx = Math.max(idx - 1, 0);
         self.select(self.visibleNodes[idx]);
+        self._keyboardIdx = idx;
       } else if (e.key === "ArrowRight") {
         e.preventDefault();
+        const cur = self.selectedIndex;
         const node = self.loader.getNode(cur);
         if (node && (node.node_type === "Directory" || node.node_type === 0)) {
           self.toggleExpand(cur);
         }
       } else if (e.key === "ArrowLeft") {
         e.preventDefault();
+        const cur = self.selectedIndex;
         const node = self.loader.getNode(cur);
         if (node && self.expanded.has(cur)) {
           self.toggleExpand(cur);
         } else if (node && node.parent !== ROOT_PARENT) {
           self.select(node.parent);
+          self._keyboardIdx = self.visibleNodes.indexOf(node.parent);
         }
       } else if (e.key === "Enter") {
         e.preventDefault();
+        const cur = self.selectedIndex;
         const node = self.loader.getNode(cur);
         const isDir = node && (node.node_type === "Directory" || node.node_type === 0);
         if (isDir) {
@@ -248,14 +258,17 @@ class TreeView {
       } else if (e.key === "Home") {
         e.preventDefault();
         self.select(self.visibleNodes[0]);
+        self._keyboardIdx = 0;
       } else if (e.key === "End") {
         e.preventDefault();
         self.select(self.visibleNodes[self.visibleNodes.length - 1]);
+        self._keyboardIdx = self.visibleNodes.length - 1;
       } else if (e.key === "PageDown" || e.key === "PageUp") {
         e.preventDefault();
         const step = e.key === "PageDown" ? 10 : -10;
         idx = Math.max(0, Math.min(self.visibleNodes.length - 1, idx + step));
         self.select(self.visibleNodes[idx]);
+        self._keyboardIdx = idx;
       }
     };
     document.addEventListener("keydown", this._keydownHandler);
@@ -1345,13 +1358,15 @@ let ok = 0;
   }
 
   _computeDepth(arenaIdx) {
+    const n = this.loader.getNode(arenaIdx);
+    if (n && n.depth != null) return n.depth;
     let depth = 0;
     let cur = arenaIdx;
     let safety = 0;
     while (cur !== 0 && cur !== ROOT_PARENT && safety < 200) {
-      const n = this.loader.getNode(cur);
-      if (!n) break;
-      cur = n.parent;
+      const node = this.loader.getNode(cur);
+      if (!node) break;
+      cur = node.parent;
       depth++;
       safety++;
     }

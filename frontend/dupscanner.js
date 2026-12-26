@@ -141,7 +141,7 @@ class DupScanner {
         }
       } catch (e) { console.debug("[DiskRaptor]", e); }
       finally { pollInflight = false; }
-    }, 200);
+    }, 500);
   }
 
   async cancel() {
