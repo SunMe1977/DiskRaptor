@@ -539,7 +539,12 @@ mod platform {
                 ptix.insert(path_buf.clone(), ci);
             } else {
                 files_found += 1;
+                let _operation = config.activity.operation(&path_buf, "metadata");
                 let meta = entry.metadata();
+                config.activity.progress();
+                if let Err(ref e) = meta {
+                    record_error(&config.errors, format!("metadata: {:?}: {}", path_buf, e));
+                }
                 let sz = meta.as_ref().map(|m| m.len()).unwrap_or(0);
                 bytes_found += sz;
                 let fname = file_name.into_owned();
