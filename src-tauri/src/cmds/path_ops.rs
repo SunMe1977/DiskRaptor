@@ -180,7 +180,9 @@ fn path_is_protected(candidate: &std::path::Path, bases: &[ProtectedBase]) -> bo
         return false;
     }
     #[cfg(target_os = "windows")]
-    let cand = strip_verbatim_prefix(candidate).to_string_lossy().to_lowercase();
+    let cand = strip_verbatim_prefix(candidate)
+        .to_string_lossy()
+        .to_lowercase();
     #[cfg(not(target_os = "windows"))]
     let cand = candidate.to_string_lossy();
     let c = cand.trim_end_matches(['/', '\\']);
@@ -210,7 +212,11 @@ fn normalize_base(p: &std::path::Path) -> Option<ProtectedBase> {
     if trimmed.is_empty() {
         return None;
     }
-    let sep = if cfg!(target_os = "windows") { "\\" } else { "/" };
+    let sep = if cfg!(target_os = "windows") {
+        "\\"
+    } else {
+        "/"
+    };
     Some(ProtectedBase {
         exact: trimmed.to_string(),
         with_sep: format!("{}{}", trimmed, sep),
@@ -264,11 +270,14 @@ pub(crate) fn delete_path(path: String) -> JsonResult {
             // for user-selected files; the osascript/Finder path is not allowed.
             return JsonResult::err("Could not move to trash in sandbox");
         }
-        let escaped: String = path.chars().flat_map(|c| match c {
-            '\\' => "\\\\".chars(),
-            '"' => "\\\"".chars(),
-            c => std::iter::once(c),
-        }).collect();
+        let escaped: String = path
+            .chars()
+            .flat_map(|c| match c {
+                '\\' => "\\\\".chars(),
+                '"' => "\\\"".chars(),
+                c => std::iter::once(c),
+            })
+            .collect();
         if let Ok(s) = std::process::Command::new("osascript")
             .args([
                 "-e",

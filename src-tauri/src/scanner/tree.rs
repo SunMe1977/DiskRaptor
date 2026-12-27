@@ -220,14 +220,16 @@ fn estimate_node_capacity(_root_path: &str) -> usize {
 
 /// Format bytes to a human-readable string.
 /// Result cached per unique size — many nodes share the same size.
-static FORMAT_SIZE_CACHE: std::sync::OnceLock<std::sync::Mutex<std::collections::HashMap<u64, String>>> =
-    std::sync::OnceLock::new();
+static FORMAT_SIZE_CACHE: std::sync::OnceLock<
+    std::sync::Mutex<std::collections::HashMap<u64, String>>,
+> = std::sync::OnceLock::new();
 
 #[inline]
 pub fn format_size(bytes: u64) -> String {
     // Check cache first — avoids repeated division/string formatting for
     // identical sizes (very common with small files).
-    let cache = FORMAT_SIZE_CACHE.get_or_init(|| std::sync::Mutex::new(std::collections::HashMap::new()));
+    let cache =
+        FORMAT_SIZE_CACHE.get_or_init(|| std::sync::Mutex::new(std::collections::HashMap::new()));
     if let Ok(cache) = cache.lock() {
         if let Some(s) = cache.get(&bytes) {
             return s.clone();

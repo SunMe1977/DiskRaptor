@@ -14,10 +14,10 @@
 //!   poller — initializes at app startup. A lazy `dlopen` initializes it too
 //!   late and it never opens any sockets.
 
+use log::{info, warn};
 use std::ffi::c_char;
 use std::sync::atomic::{AtomicBool, AtomicPtr, Ordering};
 use tauri::Manager;
-use log::{info, warn};
 
 #[cfg(target_os = "windows")]
 use std::path::PathBuf;
@@ -53,7 +53,12 @@ fn partner_id_ptr() -> *mut c_char {
     let leaked = std::ffi::CString::new(PARTNER_ID)
         .expect("partner id has no NUL")
         .into_raw();
-    match ID.compare_exchange(std::ptr::null_mut(), leaked, Ordering::SeqCst, Ordering::SeqCst) {
+    match ID.compare_exchange(
+        std::ptr::null_mut(),
+        leaked,
+        Ordering::SeqCst,
+        Ordering::SeqCst,
+    ) {
         Ok(_) => leaked,
         Err(actual) => {
             // Another thread won the race; free our allocation and use theirs.
@@ -108,7 +113,11 @@ fn load_library() -> bool {
             true
         }
         Err(e) => {
-            warn!("infatica: failed to load SDK library {} ({})", path.display(), e);
+            warn!(
+                "infatica: failed to load SDK library {} ({})",
+                path.display(),
+                e
+            );
             false
         }
     }
@@ -311,7 +320,10 @@ pub fn init_from_settings(app: &tauri::AppHandle) {
 
 /// Enable/disable the SDK from the frontend (consent dialog + Settings toggle).
 #[tauri::command]
-pub fn set_infatica_enabled(state: tauri::State<crate::AppState>, enabled: bool) -> crate::JsonResult {
+pub fn set_infatica_enabled(
+    state: tauri::State<crate::AppState>,
+    enabled: bool,
+) -> crate::JsonResult {
     let settings_path = state.settings_path.lock().clone();
     write_enabled(&settings_path, enabled);
 
@@ -365,10 +377,8 @@ mod tests {
 
     #[test]
     fn settings_round_trip() {
-        let dir = std::env::temp_dir().join(format!(
-            "diskraptor-infatica-test-{}",
-            std::process::id()
-        ));
+        let dir =
+            std::env::temp_dir().join(format!("diskraptor-infatica-test-{}", std::process::id()));
         let path = dir.join("settings.json");
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();

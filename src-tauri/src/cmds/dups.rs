@@ -2,8 +2,8 @@
 //! hash â†’ full-hash verification) lives in `scanner::duplicates`; these commands
 //! drive it with progress phases and cancellation.
 use crate::scanner::tree::format_size;
-use crate::{scanner, AppState, JsonResult};
 use crate::state::DupState;
+use crate::{scanner, AppState, JsonResult};
 use rayon::prelude::*;
 use std::sync::atomic::Ordering;
 use tauri::{Manager, State};
@@ -277,7 +277,7 @@ pub(crate) fn find_duplicates(path: String, app: tauri::AppHandle) -> JsonResult
                 .into_iter()
                 .filter_map(|g| g.get("wasted").and_then(|v| v.as_u64()).map(|w| (w, g)))
                 .collect();
-            scored.sort_by(|a, b| b.0.cmp(&a.0));
+            scored.sort_by_key(|a| std::cmp::Reverse(a.0));
             let mut groups: Vec<serde_json::Value> = scored.into_iter().map(|(_, g)| g).collect();
             let mut wasted_total: u64 = 0;
             for g in &groups {

@@ -1119,9 +1119,6 @@ await doCheck();
         function check() {
           if (window.GalaxyView && window.GalaxyView.GalaxyView) {
             callback();
-          } else if (failedAny) {
-            console.error("GalaxyView: some scripts failed to load");
-            callback();
           } else {
             setTimeout(check, 50);
           }

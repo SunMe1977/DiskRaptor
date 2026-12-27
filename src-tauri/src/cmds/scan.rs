@@ -1114,10 +1114,8 @@ pub(crate) fn search_tree(
                 if prefix_matches.len() < limit {
                     prefix_matches.push(i);
                 }
-            } else if lower.contains(&q_lower) {
-                if sub_matches.len() < limit {
-                    sub_matches.push(i);
-                }
+            } else if lower.contains(&q_lower) && sub_matches.len() < limit {
+                sub_matches.push(i);
             }
         }
         let mut matches = prefix_matches;
@@ -1143,7 +1141,9 @@ pub(crate) fn search_tree(
                 "files": files,
                 "dirs": dirs,
             }));
-            if out.len() >= limit { break; }
+            if out.len() >= limit {
+                break;
+            }
         }
         JsonResult::ok(serde_json::json!(out))
     } else {

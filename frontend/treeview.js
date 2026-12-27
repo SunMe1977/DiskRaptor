@@ -253,10 +253,10 @@ class TreeView {
         }
       } else if (e.key === "Delete") {
         e.preventDefault();
-        self._handleDelete(cur);
+        self._handleDelete(self.selectedIndex);
       } else if (e.key === "F2") {
         e.preventDefault();
-        self._handleCopyPath(cur);
+        self._handleCopyPath(self.selectedIndex);
       } else if (e.key === "Home") {
         e.preventDefault();
         self.select(self.visibleNodes[0]);
