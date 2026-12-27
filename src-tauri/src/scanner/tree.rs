@@ -1,4 +1,5 @@
 use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
 use std::fmt;
 
 /// Compact node type — stored as a single byte.
@@ -90,17 +91,34 @@ impl TreeNode {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct TreeNodeArena {
     pub nodes: Vec<TreeNode>,
+    /// Cached absolute paths per arena index (avoids repeated parent-chain walks).
+    #[serde(skip)]
+    pub path_cache: HashMap<u32, String>,
 }
 
 impl TreeNodeArena {
     pub fn new() -> Self {
-        Self { nodes: Vec::new() }
+        Self {
+            nodes: Vec::new(),
+            path_cache: HashMap::new(),
+        }
+    }
+
+    /// Resolve and cache the absolute path for a node index.
+    pub fn node_path(&mut self, root_path: &str, idx: u32) -> String {
+        if let Some(cached) = self.path_cache.get(&idx) {
+            return cached.clone();
+        }
+        let path = crate::cmds::scan::arena_node_path(self, root_path, idx as usize);
+        self.path_cache.insert(idx, path.clone());
+        path
     }
 
     #[allow(dead_code)]
     pub fn with_capacity(cap: usize) -> Self {
         Self {
             nodes: Vec::with_capacity(cap),
+            path_cache: HashMap::new(),
         }
     }
 
@@ -110,6 +128,7 @@ impl TreeNodeArena {
         let cap = estimate_node_capacity(root_path);
         Self {
             nodes: Vec::with_capacity(cap),
+            path_cache: HashMap::new(),
         }
     }
 
@@ -200,29 +219,46 @@ fn estimate_node_capacity(_root_path: &str) -> usize {
 }
 
 /// Format bytes to a human-readable string.
+/// Result cached per unique size — many nodes share the same size.
+static FORMAT_SIZE_CACHE: std::sync::OnceLock<std::sync::Mutex<std::collections::HashMap<u64, String>>> =
+    std::sync::OnceLock::new();
+
 #[inline]
 pub fn format_size(bytes: u64) -> String {
+    // Check cache first — avoids repeated division/string formatting for
+    // identical sizes (very common with small files).
+    let cache = FORMAT_SIZE_CACHE.get_or_init(|| std::sync::Mutex::new(std::collections::HashMap::new()));
+    if let Ok(cache) = cache.lock() {
+        if let Some(s) = cache.get(&bytes) {
+            return s.clone();
+        }
+    }
     const UNITS: &[&str] = &["B", "KB", "MB", "GB", "TB", "PB", "EB"];
     if bytes == 0 {
         return "0 B".into();
     }
-    let bytes_f = bytes as f64;
-    // Binary units: use log2 so the unit index matches powers of 1024.
-    let mut unit_idx = (bytes_f.log2() / 10.0).floor() as usize;
-    unit_idx = unit_idx.min(UNITS.len() - 1);
-    let mut value = bytes_f / (1024u64.pow(unit_idx as u32) as f64);
-    // 1048575 B is 1023.999... KB, which "{:.2}" renders as the bogus
-    // "1024.00 KB". Promote values that would round up to the next unit
-    // (mirrors the JS fmtSize in frontend/format.js).
+    // Integer unit index: repeated division by 1024 (no f64 log2/pow).
+    let mut unit_idx = 0usize;
+    let mut value = bytes as f64;
+    while value >= 1024.0 && unit_idx < UNITS.len() - 1 {
+        value /= 1024.0;
+        unit_idx += 1;
+    }
+    // Promote values that would round up to the next unit.
     if unit_idx > 0 && unit_idx < UNITS.len() - 1 && value >= 1023.995 {
         unit_idx += 1;
-        value = bytes_f / (1024u64.pow(unit_idx as u32) as f64);
+        value /= 1024.0;
     }
-    if unit_idx == 0 {
+    let s = if unit_idx == 0 {
         format!("{} {}", bytes, UNITS[unit_idx])
     } else {
         format!("{:.2} {}", value, UNITS[unit_idx])
+    };
+    // Store in cache (bounded implicitly by unique sizes in a scan).
+    if let Ok(mut cache) = FORMAT_SIZE_CACHE.get().unwrap().lock() {
+        cache.insert(bytes, s.clone());
     }
+    s
 }
 
 // ── Serialisation wrappers ──────────────────────────────────────────────────

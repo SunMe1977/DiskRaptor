@@ -89,6 +89,8 @@ pub struct AppState {
     pub locale: Mutex<String>,
     /// Translated labels for native (tray / window) menus, sent from the webview.
     pub menu_strings: Mutex<std::collections::HashMap<String, String>>,
+    /// Cached `load_settings` result with TTL, avoids repeated file reads + JSON parse.
+    pub settings_cache: Mutex<Option<(std::time::Instant, serde_json::Value)>>,
 }
 
 impl Default for AppState {
@@ -102,6 +104,7 @@ impl Default for AppState {
             last_scan_path: Mutex::new(None),
             locale: Mutex::new("en".to_string()),
             menu_strings: Mutex::new(std::collections::HashMap::new()),
+            settings_cache: Mutex::new(None),
         }
     }
 }

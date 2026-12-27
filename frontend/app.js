@@ -22,6 +22,20 @@
 
   async function init() {
     debugLog("DiskRaptor booting...");
+
+    // -- Element cache ---------------------------------------------------
+    // Wiederholte querySelectorAll-Aufrufe für dieselben Selektoren vermeiden.
+    window.app.__elCache = new Map();
+    function getEl(sel) {
+      let el = window.app.__elCache.get(sel);
+      if (!el) {
+        el = document.querySelector(sel);
+        if (el) window.app.__elCache.set(sel, el);
+      }
+      return el;
+    }
+    window.app.getEl = getEl;
+
     const statusBar = document.querySelector(".status-bar");
 
     const bridgeReady = new Promise((resolve) => {
@@ -832,6 +846,10 @@ await doCheck();
         }
         if (window.app.__schedTimeoutId) {
           try { clearTimeout(window.app.__schedTimeoutId); } catch (_) {}
+        }
+        // Cancel pending scan UI animation frame.
+        if (window.app.__pendingScanRAF) {
+          try { cancelAnimationFrame(window.app.__pendingScanRAF); } catch (_) {}
         }
       });
     }

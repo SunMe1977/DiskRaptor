@@ -246,7 +246,7 @@ pub(crate) fn find_duplicates(path: String, app: tauri::AppHandle) -> JsonResult
                             .collect()
                     });
                 let mut by_full: std::collections::HashMap<(u64, u64), Vec<std::path::PathBuf>> =
-                    std::collections::HashMap::new();
+                    std::collections::HashMap::with_capacity(verified.len());
                 for (p, h) in verified {
                     by_full.entry(h).or_default().push(p);
                 }

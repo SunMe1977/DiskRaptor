@@ -16,6 +16,8 @@ class TreeView {
     this.loader = chunkLoader;
     this.visibleNodes = [];
     this._keyboardIdx = null;
+    this._nodeCache = new Map();      // arenaIdx -> TreeNode (avoids getNode hot lookups)
+    this._descCache = new Map();      // filter text -> Set of matching arenaIdx
     this.expanded = new Set();
     this.selectedIndex = null;
     this.selectedIndices = [];
@@ -820,32 +822,36 @@ const name = node.name || "?";
   }
 
    async _buildList(rootIdx, rootDepth) {
-     if (this.loader.totalNodes === 0) return;
-     const nodes = this.loader.allNodes;
-     for (let tries = 0; tries < 50 && !this.loader.getNode(rootIdx); tries++) {
-       await new Promise(function (r) { setTimeout(r, 100); });
-       if (this.loader.allNodes !== nodes) return;
-     }
-     this.maxSize = 0;
-     this.maxFileCount = 0;
-     this.maxDirCount = 0;
-     const stack = [{ idx: rootIdx, depth: rootDepth }];
-     while (stack.length > 0) {
-       if (this.visibleNodes.length >= 5000) return;
-       const item = stack.pop();
-       const arenaIdx = item.idx;
-       const depth = item.depth;
-       const node = this.loader.getNode(arenaIdx);
-       if (!node) continue;
+      if (this.loader.totalNodes === 0) return;
+      const nodes = this.loader.allNodes;
+      for (let tries = 0; tries < 50 && !this.loader.getNode(rootIdx); tries++) {
+        await new Promise(function (r) { setTimeout(r, 100); });
+        if (this.loader.allNodes !== nodes) return;
+      }
+      this.maxSize = 0;
+      this.maxFileCount = 0;
+      this.maxDirCount = 0;
+      this._nodeCache.clear();
+      this._descCache.clear();
+      const stack = [{ idx: rootIdx, depth: rootDepth }];
+      while (stack.length > 0) {
+        if (this.visibleNodes.length >= 5000) return;
+        const item = stack.pop();
+        const arenaIdx = item.idx;
+        const depth = item.depth;
+        // Cache node lookup — avoids repeated getNode() calls per node.
+        let node = this._nodeCache.get(arenaIdx);
+        if (!node) { node = this.loader.getNode(arenaIdx); if (node) this._nodeCache.set(arenaIdx, node); }
+        if (!node) continue;
 
-       const isDir = node.node_type === "Directory" || node.node_type === 0;
+        const isDir = node.node_type === "Directory" || node.node_type === 0;
 
       // Apply filter: show node if name matches OR it's an ancestor of a match
       let filterMatch = true;
       if (this._filterText) {
         filterMatch = (node.name || "").toLowerCase().indexOf(this._filterText) !== -1;
         if (!filterMatch && depth > 0) {
-          filterMatch = this._hasMatchingDescendant(arenaIdx);
+          filterMatch = this._hasMatchingDescendantCached(arenaIdx);
         }
       }
       if (depth > 0 && this._filterText && !filterMatch) continue;
@@ -920,24 +926,31 @@ const name = node.name || "?";
     }
   }
 
-  _hasMatchingDescendant(arenaIdx) {
+  /** Filter descendant scan with result cache per filter text. */
+  _hasMatchingDescendantCached(arenaIdx) {
     const filter = this._filterText;
     if (!filter) return true;
+    const cacheKey = filter + ":" + arenaIdx;
+    const cached = this._descCache.get(cacheKey);
+    if (cached !== undefined) return cached;
     const stack = this.loader.getChildrenIndices(arenaIdx).slice();
     let checked = 0;
     const BUDGET = 50000;
+    let result = false;
     while (stack.length > 0 && checked < BUDGET) {
       const ci = stack.pop();
       const child = this.loader.getNode(ci);
       if (!child) continue;
       checked++;
-      if ((child.name || "").toLowerCase().indexOf(filter) !== -1) return true;
+      if ((child.name || "").toLowerCase().indexOf(filter) !== -1) { result = true; break; }
       const grand = this.loader.getChildrenIndices(ci);
       for (let g = grand.length - 1; g >= 0; g--) stack.push(grand[g]);
     }
     // If the budget ran out without a match, keep the parent visible
     // (conservative) instead of scanning millions of nodes per keystroke.
-    return checked >= BUDGET;
+    if (checked >= BUDGET) result = true;
+    this._descCache.set(cacheKey, result);
+    return result;
   }
 
   _findNodeByNameAndParent(name, size, parentIdx) {

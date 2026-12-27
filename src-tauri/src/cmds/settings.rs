@@ -26,6 +26,8 @@ pub(crate) fn save_settings(state: State<AppState>, settings: serde_json::Value)
             }
             let tmp = path.with_extension("json.tmp");
             if std::fs::write(&tmp, &json).is_ok() && std::fs::rename(&tmp, &path).is_ok() {
+                // Invalidate cache so the next load_settings reads fresh data.
+                *state.settings_cache.lock() = None;
                 return JsonResult::ok_empty();
             }
         }
@@ -35,9 +37,21 @@ pub(crate) fn save_settings(state: State<AppState>, settings: serde_json::Value)
 
 #[tauri::command]
 pub(crate) fn load_settings(state: State<AppState>) -> JsonResult {
+    const TTL: std::time::Duration = std::time::Duration::from_secs(5);
+    // Return cached result if fresh enough (avoids file read + JSON parse per call).
+    {
+        let cache = state.settings_cache.lock();
+        if let Some((t, v)) = cache.as_ref() {
+            if t.elapsed() < TTL {
+                return JsonResult::ok(v.clone());
+            }
+        }
+    }
     let path = state.settings_path.lock().clone();
     if let Ok(json) = std::fs::read_to_string(&path) {
         if let Ok(v) = serde_json::from_str::<serde_json::Value>(&json) {
+            let mut cache = state.settings_cache.lock();
+            *cache = Some((std::time::Instant::now(), v.clone()));
             return JsonResult::ok(v);
         }
     }

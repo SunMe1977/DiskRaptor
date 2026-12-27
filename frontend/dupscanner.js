@@ -388,29 +388,62 @@ class DupScanner {
         if (thumb) row.appendChild(thumb);
         row.appendChild(pathSpan);
         row.appendChild(sizeSpan);
-        row.onclick = function(e) {
-          if (e.target !== cb) {
-            cb.checked = !cb.checked;
-            cb.onchange();
-          }
-        };
-        cb.onchange = function() {
-          if (cb.checked) {
-            checkStates[gi].add(fi);
-            totalChecked++;
-          } else {
-            checkStates[gi].delete(fi);
-            totalChecked--;
-          }
-          updateSelectedCount();
-        };
-
-        row.onmouseenter = function() { this.style.background = "var(--bg-hover)"; };
-        row.onmouseleave = function() { this.style.background = "transparent"; };
-
+        // Event delegation: single listener on `body` handles all row clicks,
+        // checkbox toggles and hover — no per-row listener allocation.
+        row.dataset.groupIdx = String(gi);
+        row.dataset.fileIdx = String(fi);
+        row.dataset.cbChecked = String(checked);
+        cb.dataset.groupIdx = String(gi);
+        cb.dataset.fileIdx = String(fi);
         body.appendChild(row);
       });
       card.appendChild(body);
+
+      // Delegated click/toggle handler for this group body (set once).
+      body.onclick = function(e) {
+        const cb = e.target.closest('input[type="checkbox"]');
+        if (cb) {
+          const gi = Number(cb.dataset.groupIdx);
+          const fi = Number(cb.dataset.fileIdx);
+          if (cb.checked) {
+            checkStates[gi] = checkStates[gi] || new Set();
+            checkStates[gi].add(fi);
+            totalChecked++;
+          } else {
+            const s = checkStates[gi];
+            if (s) { s.delete(fi); totalChecked--; }
+          }
+          updateSelectedCount();
+          return;
+        }
+        // Row click (not on the checkbox): toggle that row's checkbox.
+        const row = e.target.closest('[data-group-idx]');
+        if (row) {
+          const rowCb = row.querySelector('input[type="checkbox"]');
+          if (rowCb) {
+            rowCb.checked = !rowCb.checked;
+            const gi = Number(rowCb.dataset.groupIdx);
+            const fi = Number(rowCb.dataset.fileIdx);
+            if (rowCb.checked) {
+              checkStates[gi] = checkStates[gi] || new Set();
+              checkStates[gi].add(fi);
+              totalChecked++;
+            } else {
+              const s = checkStates[gi];
+              if (s) { s.delete(fi); totalChecked--; }
+            }
+            updateSelectedCount();
+          }
+        }
+      };
+      body.onmouseover = function(e) {
+        const row = e.target.closest('[data-group-idx]');
+        if (row) row.style.background = "var(--bg-hover)";
+      };
+      body.onmouseout = function(e) {
+        const row = e.target.closest('[data-group-idx]');
+        if (row) row.style.background = "transparent";
+      };
 
       // Toggle expand
       let expanded = true;
@@ -527,6 +560,10 @@ class DupScanner {
   }
 
   _fmtSize(bytes) {
-    return window.fmtSize(bytes);
+    if (this._fmtCache && this._fmtCache.has(bytes)) return this._fmtCache.get(bytes);
+    const s = window.fmtSize(bytes);
+    if (!this._fmtCache) this._fmtCache = new Map();
+    this._fmtCache.set(bytes, s);
+    return s;
   }
 }

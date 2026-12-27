@@ -155,9 +155,13 @@ window.app.initExport = function (refs) {
 
     // Shared escaping lives in format.js; keep a local fallback only for
     // the (not expected) case that it failed to load first.
+    const escCache = new Map();
     function escHtml(s) {
-      if (typeof window.escHtml === "function") return window.escHtml(s);
-      return String(s).replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/'/g, "&#39;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+      if (escCache.has(s)) return escCache.get(s);
+      const out = typeof window.escHtml === "function" ? window.escHtml(s)
+        : String(s).replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/'/g, "&#39;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+      escCache.set(s, out);
+      return out;
     }
 
     function exportDialog() {

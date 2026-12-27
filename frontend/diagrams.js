@@ -643,6 +643,7 @@ class DiagramRenderer {
     this._cachedTotalSize = this.files.reduce((s, f) => s + f.size, 0);
     this._entered = false;
     this._userZoom = false;
+    this._invalidateHitGrid();
     // Delay resize+fit so container has final layout dimensions, then reveal
     // the canvas (entrance is skipped/instant for reduced-motion users).
     requestAnimationFrame(() => {
@@ -1176,27 +1177,72 @@ class DiagramRenderer {
     const mxT = (mx - this._panX) / this._zoom;
     const myT = (my - this._panY) / this._zoom;
 
+    // Spatial grid cache for treemap/bar rects: built lazily on first hitTest.
+    if (!this._hitGrid) {
+      this._hitGrid = new Map();
+      this.hitRegions.forEach(function (r, i) {
+        if (r.type === "treemap" || r.type === "bar") {
+          const gx = Math.floor(r.x / 40);
+          const gy = Math.floor(r.y / 40);
+          const key = gx + "," + gy;
+          let bucket = this._hitGrid.get(key);
+          if (!bucket) { bucket = []; this._hitGrid.set(key, bucket); }
+          bucket.push(i);
+        }
+      }, this);
+    }
+
+    // Pie slices: linear scan (few, typically ≤50).
     for (let i = this.hitRegions.length - 1; i >= 0; i--) {
       const r = this.hitRegions[i];
-      if (r.type === "pie") {
-        const dx = mxT - r.cx, dy = myT - r.cy;
-        const dist = Math.sqrt(dx * dx + dy * dy);
-        if (dist > r.radius) continue;
-        let angle = Math.atan2(dy, dx);
-        if (angle < 0) angle += Math.PI * 2;
-        let sa = r.startAngle, ea = r.endAngle;
-        if (sa < 0) sa += Math.PI * 2;
-        if (ea < 0) ea += Math.PI * 2;
-        if (angle >= sa && angle <= ea) return r;
-        if (ea < sa && (angle >= sa || angle <= ea)) return r;
-      } else if (r.type === "treemap" || r.type === "bar") {
+      if (r.type !== "pie") continue;
+      const dx = mxT - r.cx, dy = myT - r.cy;
+      const dist = Math.sqrt(dx * dx + dy * dy);
+      if (dist > r.radius) continue;
+      let angle = Math.atan2(dy, dx);
+      if (angle < 0) angle += Math.PI * 2;
+      let sa = r.startAngle, ea = r.endAngle;
+      if (sa < 0) sa += Math.PI * 2;
+      if (ea < 0) ea += Math.PI * 2;
+      if (angle >= sa && angle <= ea) return r;
+      if (ea < sa && (angle >= sa || angle <= ea)) return r;
+    }
+
+    // Treemap/Bar rects: check grid bucket first.
+    const gx = Math.floor(mxT / 40);
+    const gy = Math.floor(myT / 40);
+    const key = gx + "," + gy;
+    const bucket = this._hitGrid.get(key);
+    if (bucket) {
+      for (let bi = 0; bi < bucket.length; bi++) {
+        const r = this.hitRegions[bucket[bi]];
         if (mxT >= r.x && mxT <= r.x + r.w && myT >= r.y && myT <= r.y + r.h) return r;
       }
+    }
+    // Fallback: check any rects not in the exact bucket (edge cases).
+    for (let i = this.hitRegions.length - 1; i >= 0; i--) {
+      const r = this.hitRegions[i];
+      if (r.type !== "pie" && r.type !== "treemap" && r.type !== "bar") continue;
+      if (mxT >= r.x && mxT <= r.x + r.w && myT >= r.y && myT <= r.y + r.h) return r;
     }
     return null;
   }
 
+  _invalidateHitGrid() {
+    this._hitGrid = null;
+  }
+
   _onMouseMove(e) {
+    // Throttle mouse move to ~60fps via RAF — avoids hitTest storm on fast
+    // pointer movement over dense treemaps.
+    if (this._moveRAF) return;
+    this._moveRAF = requestAnimationFrame(() => {
+      this._moveRAF = null;
+      this._onMouseMoveThrottled(e);
+    });
+  }
+
+  _onMouseMoveThrottled(e) {
     const rect = this._canvasRect();
     this._cursorX = e.clientX;
     this._cursorY = e.clientY;

@@ -513,7 +513,7 @@ mod platform {
             }
 
             let file_name = entry.file_name().to_string_lossy();
-            if iter_count.is_multiple_of(100) {
+            if iter_count.is_multiple_of(200) {
                 push_live(&live_entries, &file_name, config.live_cap);
             }
 
@@ -526,26 +526,27 @@ mod platform {
                 .copied()
                 .unwrap_or(root_idx);
 
+            // Cache depth once per entry — called for both dirs and files below.
+            let depth = child_depth(&arena, pi, root_idx);
+
             if path_is_skipped(&path_buf, &skip_dirs) {
                 continue;
             }
             if is_dir {
                 dirs_found += 1;
-                let depth = child_depth(&arena, pi, root_idx);
                 let ci = alloc_directory(&mut arena, file_name.into_owned(), pi, depth);
                 link_child(&mut arena, &mut lc, pi, ci);
                 ptix.insert(path_buf.clone(), ci);
             } else {
                 files_found += 1;
-                let _operation = config.activity.operation(&path_buf, "metadata");
                 let meta = entry.metadata();
-                config.activity.progress();
-                if let Err(ref e) = meta {
-                    record_error(&config.errors, format!("metadata: {:?}: {}", path_buf, e));
-                }
                 let sz = meta.as_ref().map(|m| m.len()).unwrap_or(0);
                 bytes_found += sz;
-                let depth = child_depth(&arena, pi, root_idx);
+                let fname = file_name.into_owned();
+                if sz > 0 {
+                    top_files.insert(&path_buf, sz, top_count);
+                    file_types.add(&fname, sz);
+                }
                 let mtime = meta
                     .as_ref()
                     .map(|m| {
@@ -558,11 +559,6 @@ mod platform {
                             .unwrap_or(0)
                     })
                     .unwrap_or(0);
-                let fname = file_name.into_owned();
-                if sz > 0 {
-                    top_files.insert(&path_buf, sz, top_count);
-                    file_types.add(&fname, sz);
-                }
                 let ci = alloc_file(&mut arena, fname, sz, pi, depth, mtime);
                 link_child(&mut arena, &mut lc, pi, ci);
             }

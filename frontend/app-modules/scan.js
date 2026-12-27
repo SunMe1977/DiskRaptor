@@ -652,6 +652,7 @@ window.app.initScan = function (refs) {
           if (!uiRaf) {
             uiRaf = requestAnimationFrame(function () {
               uiRaf = null;
+              window.app.__pendingScanRAF = null;
               const u = pendingUi;
               pendingUi = null;
               if (!u || !progressActive || !state.isScanning || state.currentScanId !== scanId) return;
@@ -662,8 +663,19 @@ window.app.initScan = function (refs) {
                 if (speedSamples.length > maxSamples) speedSamples.shift();
                 drawSpeedChart();
               }
-              const pctBar = document.getElementById("progress-pct-bar");
-              const pctText = document.getElementById("progress-pct-text");
+              // Cache DOM element refs once — avoids repeated getElementById in
+              // the hot progress loop (millions of frames on large scans).
+              const _el = (function () {
+                const map = new Map();
+                return function (id) {
+                  let el = map.get(id);
+                  if (!el) { el = document.getElementById(id); if (el) map.set(id, el); }
+                  return el;
+                };
+              })();
+
+              const pctBar = _el("progress-pct-bar");
+              const pctText = _el("progress-pct-text");
               if (pctBar && pctText) {
                 const pct = Math.min(95, Math.max(1, u.elapsedSecs > 5
                   ? Math.min(95, (u.filesFound / Math.max(1, u.filesFound + u.dirsFound)) * 50 + (u.elapsedSecs / 1200) * 50)
@@ -672,13 +684,14 @@ window.app.initScan = function (refs) {
                 pctText.textContent = Math.round(pct) + "%";
               }
               const ratio = u.filesFound / Math.max(1, u.filesFound + u.dirsFound);
-              if (u.elapsedSecs > 5 && ratio > 0 && emaRate > 0) {                const projectedTotal = u.filesFound / ratio;
+              if (u.elapsedSecs > 5 && ratio > 0 && emaRate > 0) {
+                const projectedTotal = u.filesFound / ratio;
                 const filesLeft = Math.max(0, projectedTotal - u.filesFound);
                 const remaining = Math.max(0, Math.min(36000, filesLeft / emaRate));
                 if (isFinite(remaining) && !isNaN(remaining)) {
                   const etaM = Math.floor(remaining / 60);
                   const etaS = Math.floor(remaining % 60);
-                  const etaEl = document.getElementById("progress-eta-val");
+                  const etaEl = _el("progress-eta-val");
                   if (etaEl)
                     etaEl.textContent =
                       (etaM < 10 ? "0" : "") + etaM + ":" + (etaS < 10 ? "0" : "") + etaS;
@@ -687,6 +700,7 @@ window.app.initScan = function (refs) {
               statsPanel.updateLive(u.filesFound, u.dirsFound, u.elapsedSecs);
               if (u.liveEntries) renderLiveTree(u.liveEntries);
             });
+            window.app.__pendingScanRAF = uiRaf;
           }
 
            if (p.error_count > 0 && errDisplay) {

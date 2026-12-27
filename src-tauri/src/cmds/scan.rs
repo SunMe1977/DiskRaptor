@@ -4,7 +4,7 @@
 //! from the rest of the command surface.
 use crate::cmds::path_ops::validate_system_path;
 use crate::scanner::tree::format_size;
-use crate::scanner::tree::{NodeType, TreeNodeArena};
+use crate::scanner::tree::{NodeType, TreeNode, TreeNodeArena};
 use crate::streaming::chunker::chunk_size;
 use crate::{scanner, state::LiveEntries, AppState, JsonResult, ScanResultData};
 use anyhow::Result;
@@ -599,7 +599,7 @@ fn now_unix_secs() -> u64 {
 
 /// Rebuild the absolute path of an arena node by walking parent pointers to the
 /// root (index 0) and joining the root path with the relative segment names.
-fn arena_node_path(arena: &TreeNodeArena, root_path: &str, mut idx: usize) -> String {
+pub(crate) fn arena_node_path(arena: &TreeNodeArena, root_path: &str, mut idx: usize) -> String {
     let mut segs: Vec<&str> = Vec::new();
     let mut guard = 0usize;
     while idx != 0 && idx < arena.nodes.len() && guard < 4096 {
@@ -1094,45 +1094,56 @@ pub(crate) fn search_tree(
     if !scan_id_matches(&state, scan_id) {
         return JsonResult::err("Scan id is stale");
     }
-    let q = query.trim().to_lowercase();
+    let q = query.trim();
     if q.is_empty() || q.chars().count() < 1 {
         return JsonResult::ok(serde_json::json!([]));
     }
     let limit = limit.unwrap_or(50).min(300);
-    let g = state.scan.result.lock();
-    if let Some(ref d) = *g {
-        let arena = &d.arena;
-        let mut out: Vec<serde_json::Value> = Vec::new();
-        // Rank prefix matches above substring matches.
-        for pass in 0..2 {
-            if out.len() >= limit {
-                break;
-            }
-            for (i, n) in arena.nodes.iter().enumerate().skip(1) {
-                if out.len() >= limit {
-                    break;
+    let q_lower = q.to_lowercase();
+    let mut g = state.scan.result.lock();
+    if let Some(ref mut d) = *g {
+        let mut out: Vec<serde_json::Value> = Vec::with_capacity(limit);
+        // Collect prefix and substring matches separately (bounded memory),
+        // then combine prefix-first so early substring hits don't crowd out
+        // prefix matches that appear later in the arena.
+        let mut prefix_matches: Vec<usize> = Vec::with_capacity(limit);
+        let mut sub_matches: Vec<usize> = Vec::with_capacity(limit);
+        for (i, n) in d.arena.nodes.iter().enumerate().skip(1) {
+            let lower = n.name.to_lowercase();
+            if lower.starts_with(&q_lower) {
+                if prefix_matches.len() < limit {
+                    prefix_matches.push(i);
                 }
-                let lower = n.name.to_lowercase();
-                let hit = if pass == 0 {
-                    lower.starts_with(&q)
-                } else {
-                    lower.contains(&q)
-                };
-                if !hit {
-                    continue;
+            } else if lower.contains(&q_lower) {
+                if sub_matches.len() < limit {
+                    sub_matches.push(i);
                 }
-                out.push(serde_json::json!({
-                    "idx": i,
-                    "name": n.name,
-                    "path": arena_node_path(arena, &d.root_path, i),
-                    "size": n.size,
-                    "size_human": format_size(n.size),
-                    "is_dir": n.node_type == NodeType::Directory,
-                    "files": n.file_count,
-                    "dirs": n.dir_count,
-                }));
-                if out.len() >= limit { break; }
             }
+        }
+        let mut matches = prefix_matches;
+        matches.extend(sub_matches);
+        matches.truncate(limit);
+        // Resolve paths and build output (needs mutable arena for path cache).
+        for i in matches {
+            let n = &d.arena.nodes[i];
+            let name = n.name.clone();
+            let size = n.size;
+            let is_dir = n.node_type == NodeType::Directory;
+            let files = n.file_count;
+            let dirs = n.dir_count;
+            let path = d.arena.node_path(&d.root_path, i as u32);
+            let size_human = format_size(size);
+            out.push(serde_json::json!({
+                "idx": i,
+                "name": name,
+                "path": path,
+                "size": size,
+                "size_human": size_human,
+                "is_dir": is_dir,
+                "files": files,
+                "dirs": dirs,
+            }));
+            if out.len() >= limit { break; }
         }
         JsonResult::ok(serde_json::json!(out))
     } else {
