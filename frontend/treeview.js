@@ -5,7 +5,7 @@
 /* eslint-disable no-redeclare */
 // Sentinel used by the tree arena to mark a node with no parent (root).
 // Equivalent to u32::MAX on the Rust side.
-const ROOT_PARENT = ROOT_PARENT;
+const ROOT_PARENT = 4294967295;
 class TreeView {
   /**
    * Create a virtual tree view for the directory hierarchy.
