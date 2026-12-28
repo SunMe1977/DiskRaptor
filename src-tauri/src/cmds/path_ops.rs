@@ -270,14 +270,7 @@ pub(crate) fn delete_path(path: String) -> JsonResult {
             // for user-selected files; the osascript/Finder path is not allowed.
             return JsonResult::err("Could not move to trash in sandbox");
         }
-        let escaped: String = path
-            .chars()
-            .flat_map(|c| match c {
-                '\\' => "\\\\".chars(),
-                '"' => "\\\"".chars(),
-                c => std::iter::once(c),
-            })
-            .collect();
+        let escaped = path.replace('\\', "\\\\").replace('"', "\\\"");
         if let Ok(s) = std::process::Command::new("osascript")
             .args([
                 "-e",
