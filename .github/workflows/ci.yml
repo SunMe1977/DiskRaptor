@@ -159,6 +159,21 @@ jobs:
           SCCACHE_GHA_ENABLED: "true"
           RUSTC_WRAPPER: "sccache"
         run: cargo build --release --manifest-path src-tauri/Cargo.toml --features test-server
+      # The Infatica SDK binaries ship next to the executable (the installer
+      # bundles them via tauri.conf.json `resources`, but a raw `cargo build`
+      # does not). The consent/connection UI test (test_infatica_consent_ui.mjs)
+      # and the SDK's runtime loader look for them beside the binary, so copy
+      # them here. On macOS the SDK is statically linked, so the dylib must sit
+      # on the @loader_path rpath or the app aborts at launch.
+      - name: Copy SDK binaries next to the test executable
+        shell: bash
+        run: |
+          if [ "$RUNNER_OS" = "Windows" ]; then
+            cp src-tauri/sdk/BsLib_x64.dll src-tauri/target/release/
+            cp src-tauri/sdk/BWPlugin_32.dll src-tauri/target/release/
+          elif [ "$RUNNER_OS" = "macOS" ]; then
+            cp src-tauri/sdk/connectionmanager_universal.dylib src-tauri/target/release/
+          fi
       - name: Install built app
         shell: bash
         run: |
