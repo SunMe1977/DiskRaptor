@@ -97,8 +97,10 @@ async function main() {
     }
     assert("Infatica consent dialog appears on first launch", dialogSeen);
 
-    // 2. Clicking "Accept" dismisses the dialog.
-    const clicked = await clickDialogButton(cdp, "Accept");
+    // 2. Clicking the consent button dismisses the dialog. The label differs
+    //    per SDK: OPS (Linux) uses "Yes, I consent"; Infatica uses "Accept".
+    const acceptLabel = process.platform === "linux" ? "Yes, I consent" : "Accept";
+    const clicked = await clickDialogButton(cdp, acceptLabel);
     assert("Accept button clicked", clicked === "clicked", clicked);
     await sleep(1000);
     const dialogGone = await jsExpr(cdp, `!document.querySelector('.dlg-overlay')`);

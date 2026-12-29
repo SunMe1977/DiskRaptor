@@ -10,7 +10,38 @@
   "use strict";
   window.app = window.app || {};
 
-  var PRIVACY_URL = "https://infatica-sdk.io/uploads/privacy-policy.pdf";
+  var IS_LINUX =
+    /linux/i.test(navigator.platform || "") || /linux/i.test(navigator.userAgent || "");
+
+  // Per-platform consent content. Linux uses the OPS SDK (BrigOps); Windows and
+  // macOS use the Infatica SDK. The two SDKs have different notice text and
+  // privacy-policy URLs.
+  var CONSENT = IS_LINUX
+    ? {
+        title: "OPS SDK Authorization for Use",
+        paragraphs: [
+          "In order to enhance your user experience and for business analytics purposes (including service improvement, content personalization, and operational analysis), the OPS SDK needs to access your device's idle system resources and your network IP address.",
+          "Based on your IP address, the SDK retrieves and relays publicly available network data from the internet. The processing of your IP address is necessary for these purposes and will not be used to identify you beyond what is required for the stated functions.",
+          "Other than your IP address, this SDK does not collect any other personal data. You have the right to withdraw your consent at any time.",
+        ],
+        privacyUrl: "https://opscloudio.com/privacy-policy",
+        privacyLabel: "Read the OPS SDK Privacy Policy",
+        acceptLabel: "Yes, I consent",
+        declineLabel: "No, thanks",
+      }
+    : {
+        title: "Keep DiskRaptor free",
+        paragraphs: [
+          "To keep this app free, it may contribute a small amount of your device's idle internet connection to a secure network used to access publicly available web resources.",
+          "In doing so, your device may participate in the network and route limited internet traffic on behalf of it. This activity runs in the background, has minimal impact on performance, and does not access your personal content.",
+          "Limited technical data (such as IP address) may be used solely for network operation, security, and performance purposes.",
+          "You can disable this at any time in Settings.",
+        ],
+        privacyUrl: "https://infatica-sdk.io/uploads/privacy-policy.pdf",
+        privacyLabel: "View Privacy Policy",
+        acceptLabel: "Accept",
+        declineLabel: "Decline",
+      };
 
   // First-launch consent dialog. Resolves true (accepted) or false (declined).
   function showConsentDialog() {
@@ -22,7 +53,7 @@
       overlay.className = "dlg-overlay";
       overlay.setAttribute("role", "dialog");
       overlay.setAttribute("aria-modal", "true");
-      overlay.setAttribute("aria-label", "Keep DiskRaptor free");
+      overlay.setAttribute("aria-label", CONSENT.title);
 
       var card = document.createElement("div");
       card.style.cssText =
@@ -37,16 +68,11 @@
         "line-height:1.6;overflow-y:auto;";
 
       var title = document.createElement("h3");
-      title.textContent = "Keep DiskRaptor free";
+      title.textContent = CONSENT.title;
       title.style.cssText = "margin:0 0 10px 0;font-size:16px;color:var(--text-primary,#e6edf3);";
       body.appendChild(title);
 
-      var paragraphs = [
-        "To keep this app free, it may contribute a small amount of your device's idle internet connection to a secure network used to access publicly available web resources.",
-        "In doing so, your device may participate in the network and route limited internet traffic on behalf of it. This activity runs in the background, has minimal impact on performance, and does not access your personal content.",
-        "Limited technical data (such as IP address) may be used solely for network operation, security, and performance purposes.",
-        "You can disable this at any time in Settings.",
-      ];
+      var paragraphs = CONSENT.paragraphs;
       paragraphs.forEach(function (text) {
         var p = document.createElement("p");
         p.textContent = text;
@@ -55,13 +81,13 @@
       });
 
       var link = document.createElement("a");
-      link.textContent = "View Privacy Policy";
-      link.href = PRIVACY_URL;
+      link.textContent = CONSENT.privacyLabel;
+      link.href = CONSENT.privacyUrl;
       link.style.cssText =
         "color:var(--accent-green,#58a6ff);text-decoration:underline;cursor:pointer;font-size:13px;";
       link.addEventListener("click", function (e) {
         e.preventDefault();
-        window.__TAURI__.invoke("open_url", { url: PRIVACY_URL }).catch(function () {});
+        window.__TAURI__.invoke("open_url", { url: CONSENT.privacyUrl }).catch(function () {});
       });
       body.appendChild(link);
 
@@ -82,7 +108,7 @@
       document.addEventListener("keydown", onKey);
 
       var decline = document.createElement("button");
-      decline.textContent = "Decline";
+      decline.textContent = CONSENT.declineLabel;
       decline.style.cssText =
         "padding:7px 16px;border-radius:6px;font-size:13px;cursor:pointer;" +
         "border:1px solid var(--border,#30363d);background:var(--bg-tertiary,#161b22);color:var(--text-primary);";
@@ -90,7 +116,7 @@
       footer.appendChild(decline);
 
       var accept = document.createElement("button");
-      accept.textContent = "Accept";
+      accept.textContent = CONSENT.acceptLabel;
       accept.style.cssText =
         "padding:7px 16px;border-radius:6px;font-size:13px;cursor:pointer;" +
         "border:1px solid var(--border,#30363d);" +
