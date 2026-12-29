@@ -185,10 +185,16 @@ window.app.initSettings = function (config) {
       }
       const infaticaPrivacy = document.getElementById("settings-infatica-privacy");
       if (infaticaPrivacy) {
+        // Per-platform privacy policy: OPS SDK on Linux, Infatica elsewhere.
+        const isLinux =
+          /linux/i.test(navigator.platform || "") || /linux/i.test(navigator.userAgent || "");
+        const privacyUrl = isLinux
+          ? "https://opscloudio.com/privacy-policy"
+          : "https://infatica-sdk.io/uploads/privacy-policy.pdf";
         infaticaPrivacy.addEventListener("click", function (e) {
           e.preventDefault();
           window.__TAURI__
-            .invoke("open_url", { url: "https://infatica-sdk.io/uploads/privacy-policy.pdf" })
+            .invoke("open_url", { url: privacyUrl })
             .catch(function () {});
         });
       }
