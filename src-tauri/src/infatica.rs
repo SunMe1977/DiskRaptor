@@ -13,15 +13,20 @@
 //!   statically linked (see build.rs) so the Go runtime — and its network
 //!   poller — initializes at app startup. A lazy `dlopen` initializes it too
 //!   late and it never opens any sockets.
+//! - Linux: the OPS SDK (`brigops_sdk`) runs as a separate child process,
+//!   launched with `-key=<app key>`; there is no in-process library.
 
 use log::{info, warn};
-use std::ffi::c_char;
-use std::sync::atomic::{AtomicBool, AtomicPtr, Ordering};
+use std::sync::atomic::{AtomicBool, Ordering};
 use tauri::Manager;
 
-#[cfg(target_os = "windows")]
+#[cfg(any(target_os = "windows", target_os = "macos"))]
+use std::ffi::c_char;
+#[cfg(any(target_os = "windows", target_os = "linux"))]
 use std::path::PathBuf;
-#[cfg(target_os = "windows")]
+#[cfg(any(target_os = "windows", target_os = "macos"))]
+use std::sync::atomic::AtomicPtr;
+#[cfg(any(target_os = "windows", target_os = "linux"))]
 use std::sync::{Mutex, OnceLock};
 
 /// Case-sensitive partner id supplied by Infatica.
@@ -29,8 +34,11 @@ use std::sync::{Mutex, OnceLock};
 const PARTNER_ID: &str = "DSKR_win";
 #[cfg(target_os = "macos")]
 const PARTNER_ID: &str = "DSKR_macOS";
-#[cfg(not(any(target_os = "windows", target_os = "macos")))]
-const PARTNER_ID: &str = "";
+
+/// Application key for the Linux OPS SDK (BrigOps). Passed as `-key=` when the
+/// SDK subprocess is launched.
+#[cfg(target_os = "linux")]
+const APP_KEY: &str = "M2AmLpvuei6uwJ0U";
 
 #[cfg(target_os = "windows")]
 /// Loaded native library, kept alive for the whole process lifetime. It is
@@ -44,6 +52,7 @@ static RUNNING: AtomicBool = AtomicBool::new(false);
 /// The partner id as a stable, NUL-terminated, mutable C string pointer.
 /// Leaked once and reused for the process lifetime, matching the SDK's `char*`
 /// (non-const) parameter type.
+#[cfg(any(target_os = "windows", target_os = "macos"))]
 fn partner_id_ptr() -> *mut c_char {
     static ID: AtomicPtr<c_char> = AtomicPtr::new(std::ptr::null_mut());
     let existing = ID.load(Ordering::SeqCst);
@@ -68,9 +77,13 @@ fn partner_id_ptr() -> *mut c_char {
     }
 }
 
-/// True on platforms that ship the SDK (Windows and macOS).
+/// True on platforms that ship the SDK (Windows, macOS, and Linux).
 pub fn is_supported() -> bool {
-    !PARTNER_ID.is_empty()
+    cfg!(any(
+        target_os = "windows",
+        target_os = "macos",
+        target_os = "linux"
+    ))
 }
 
 #[cfg(target_os = "windows")]
@@ -125,6 +138,12 @@ fn load_library() -> bool {
 
 /// The macOS SDK is statically linked, so there is nothing to load at runtime.
 #[cfg(target_os = "macos")]
+fn load_library() -> bool {
+    true
+}
+
+/// The Linux OPS SDK runs as a separate child process; nothing to load.
+#[cfg(target_os = "linux")]
 fn load_library() -> bool {
     true
 }
@@ -262,12 +281,72 @@ fn call_stop() {
     unsafe { ConMgrStop() };
 }
 
-#[cfg(not(any(target_os = "windows", target_os = "macos")))]
+// -- Linux: the OPS SDK runs as a child process (`brigops_sdk -key=<app key>`).
+
+/// Handle to the spawned SDK process (if any).
+#[cfg(target_os = "linux")]
+static CHILD: OnceLock<Mutex<Option<std::process::Child>>> = OnceLock::new();
+
+#[cfg(target_os = "linux")]
+fn child_slot() -> &'static Mutex<Option<std::process::Child>> {
+    CHILD.get_or_init(|| Mutex::new(None))
+}
+
+/// Resolve the `brigops_sdk` binary next to the current executable.
+#[cfg(target_os = "linux")]
+fn sdk_binary_path() -> Option<PathBuf> {
+    let exe = std::env::current_exe().ok()?;
+    let dir = exe.parent()?;
+    let p = dir.join("brigops_sdk");
+    p.exists().then_some(p)
+}
+
+#[cfg(target_os = "linux")]
+fn call_start() -> bool {
+    use std::os::unix::fs::PermissionsExt;
+    let Some(bin) = sdk_binary_path() else {
+        warn!("infatica: brigops_sdk binary not found next to the executable");
+        return false;
+    };
+    // The binary may have lost its execute bit (e.g. committed from Windows);
+    // restore it before spawning so the subprocess can actually launch.
+    if let Ok(meta) = std::fs::metadata(&bin) {
+        let mode = meta.permissions().mode();
+        if mode & 0o111 == 0 {
+            let _ = std::fs::set_permissions(&bin, std::fs::Permissions::from_mode(0o755));
+        }
+    }
+    match std::process::Command::new(&bin)
+        .arg(format!("-key={}", APP_KEY))
+        .spawn()
+    {
+        Ok(child) => {
+            let pid = child.id();
+            *child_slot().lock().unwrap() = Some(child);
+            info!("infatica: SDK process started (pid {})", pid);
+            true
+        }
+        Err(e) => {
+            warn!("infatica: failed to spawn SDK process: {}", e);
+            false
+        }
+    }
+}
+
+#[cfg(target_os = "linux")]
+fn call_stop() {
+    if let Some(mut child) = child_slot().lock().unwrap().take() {
+        let _ = child.kill();
+        let _ = child.wait();
+    }
+}
+
+#[cfg(not(any(target_os = "windows", target_os = "macos", target_os = "linux")))]
 fn call_start() -> bool {
     false
 }
 
-#[cfg(not(any(target_os = "windows", target_os = "macos")))]
+#[cfg(not(any(target_os = "windows", target_os = "macos", target_os = "linux")))]
 fn call_stop() {}
 
 /// Read the persisted `infatica_sdk_enabled` flag from the settings file.
@@ -356,15 +435,21 @@ mod tests {
         assert_eq!(PARTNER_ID, "DSKR_win");
         #[cfg(target_os = "macos")]
         assert_eq!(PARTNER_ID, "DSKR_macOS");
-        #[cfg(not(any(target_os = "windows", target_os = "macos")))]
-        assert_eq!(PARTNER_ID, "");
+        // Linux uses APP_KEY instead of a partner id (see linux_app_key_is_set).
     }
 
     #[test]
-    fn is_supported_matches_partner_id() {
-        assert_eq!(is_supported(), !PARTNER_ID.is_empty());
+    fn is_supported_on_shipped_platforms() {
+        assert!(is_supported());
     }
 
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn linux_app_key_is_set() {
+        assert!(!APP_KEY.is_empty());
+    }
+
+    #[cfg(any(target_os = "windows", target_os = "macos"))]
     #[test]
     fn partner_id_ptr_is_a_valid_c_string() {
         let ptr = partner_id_ptr();

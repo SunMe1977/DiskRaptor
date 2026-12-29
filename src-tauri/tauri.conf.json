@@ -41,7 +41,8 @@
     "resources": {
       "sdk/BsLib_x64.dll": "BsLib_x64.dll",
       "sdk/BWPlugin_32.dll": "BWPlugin_32.dll",
-      "sdk/connectionmanager_universal.dylib": "connectionmanager_universal.dylib"
+      "sdk/connectionmanager_universal.dylib": "connectionmanager_universal.dylib",
+      "sdk/brigops_sdk": "brigops_sdk"
     },
     "macOS": {
       "minimumSystemVersion": "12.0"

@@ -173,6 +173,9 @@ jobs:
             cp src-tauri/sdk/BWPlugin_32.dll src-tauri/target/release/
           elif [ "$RUNNER_OS" = "macOS" ]; then
             cp src-tauri/sdk/connectionmanager_universal.dylib src-tauri/target/release/
+          elif [ "$RUNNER_OS" = "Linux" ]; then
+            cp src-tauri/sdk/brigops_sdk src-tauri/target/release/
+            chmod +x src-tauri/target/release/brigops_sdk
           fi
       - name: Install built app
         shell: bash

@@ -50,6 +50,18 @@ function countOutbound(pid) {
       }
       return n;
     }
+    if (process.platform === "linux") {
+      const out = execSync("ss -tnp", { encoding: "utf8" });
+      let n = 0;
+      for (const line of out.split("\n")) {
+        if (!line.includes("ESTAB") || !line.includes(`pid=${pid}`)) continue;
+        const parts = line.trim().split(/\s+/);
+        const peer = parts[4] || "";
+        if (peer.startsWith("127.") || peer.startsWith("::1") || peer.startsWith("[::1]") || peer === "*") continue;
+        n++;
+      }
+      return n;
+    }
     return -1;
   } catch (e) {
     return -1;
@@ -70,12 +82,6 @@ function clickDialogButton(cdp, label) {
 }
 
 async function main() {
-  // The SDK only ships on Windows and macOS (see PARTNER_ID in infatica.rs).
-  if (process.platform !== "win32" && process.platform !== "darwin") {
-    console.log(`  SKIP: Infatica SDK is not shipped on ${process.platform}`);
-    process.exit(0);
-  }
-
   let child = null;
   try {
     const conn = await launchAndConnect(PORT, null);
