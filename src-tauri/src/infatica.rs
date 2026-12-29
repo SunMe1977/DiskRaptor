@@ -38,7 +38,7 @@ const PARTNER_ID: &str = "DSKR_macOS";
 /// Application key for the Linux OPS SDK (BrigOps). Passed as `-key=` when the
 /// SDK subprocess is launched.
 #[cfg(target_os = "linux")]
-const APP_KEY: &str = "M2AmLpvuei6uwJ0U";
+const APP_KEY: &str = "GqF0YgWkFUHle9yu";
 
 #[cfg(target_os = "windows")]
 /// Loaded native library, kept alive for the whole process lifetime. It is
