@@ -292,13 +292,21 @@ fn child_slot() -> &'static Mutex<Option<std::process::Child>> {
     CHILD.get_or_init(|| Mutex::new(None))
 }
 
-/// Resolve the `brigops_sdk` binary next to the current executable.
+/// Resolve the `brigops_sdk` binary. Tauri places resources next to the
+/// executable in dev/AppImage builds, but under `/usr/lib/<productName>/` for
+/// DEB/RPM packages.
 #[cfg(target_os = "linux")]
 fn sdk_binary_path() -> Option<PathBuf> {
     let exe = std::env::current_exe().ok()?;
-    let dir = exe.parent()?;
-    let p = dir.join("brigops_sdk");
-    p.exists().then_some(p)
+    let bin_dir = exe.parent()?;
+    let candidates = [
+        bin_dir.join("brigops_sdk"), // dev + AppImage
+        bin_dir
+            .parent()
+            .map(|usr| usr.join("lib/DiskRaptor/brigops_sdk"))
+            .unwrap_or_default(), // DEB/RPM
+    ];
+    candidates.into_iter().find(|p| p.exists())
 }
 
 #[cfg(target_os = "linux")]
