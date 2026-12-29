@@ -413,6 +413,9 @@ pub fn set_infatica_enabled(
 ) -> crate::JsonResult {
     let settings_path = state.settings_path.lock().clone();
     write_enabled(&settings_path, enabled);
+    // Invalidate the load_settings cache so the Settings toggle (and any other
+    // reader) reflects the new value immediately instead of the stale cached one.
+    *state.settings_cache.lock() = None;
 
     if enabled {
         let _ = crate::proc::spawn_guarded("infatica-start", || {

@@ -146,15 +146,23 @@ fn main() {
         .build(tauri::generate_context!())
         .expect("error while building tauri application");
     app.run(|app_handle, event| {
-        // macOS: clicking the Dock icon while the main window is hidden
-        // (close hides to tray) must bring the window back. Required for
-        // Mac App Store Guideline 4 (Design).
-        #[cfg(target_os = "macos")]
-        if matches!(event, tauri::RunEvent::Reopen { .. }) {
-            crate::window::show_main_window(app_handle);
-        }
         #[cfg(not(target_os = "macos"))]
-        let _ = (app_handle, event);
+        let _ = app_handle;
+        match &event {
+            tauri::RunEvent::Exit => {
+                // Stop the SDK so the spawned subprocess (Linux) is terminated
+                // and doesn't leak after the app exits.
+                crate::infatica::stop();
+            }
+            #[cfg(target_os = "macos")]
+            tauri::RunEvent::Reopen { .. } => {
+                // macOS: clicking the Dock icon while the main window is hidden
+                // (close hides to tray) must bring the window back. Required for
+                // Mac App Store Guideline 4 (Design).
+                crate::window::show_main_window(app_handle);
+            }
+            _ => {}
+        }
     });
 }
 
