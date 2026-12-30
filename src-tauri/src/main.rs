@@ -124,6 +124,14 @@ fn main() {
             // Low disk monitor
             lifecycle::setup_low_disk_monitor(app.handle());
 
+            // If a previous install's uninstaller left a consent-reset marker,
+            // clear the SDK consent flag so a reinstall asks for consent again.
+            {
+                let state = app.state::<crate::AppState>();
+                let sp = state.settings_path.lock().clone();
+                crate::infatica::apply_consent_reset_marker(&sp);
+            }
+
             // Infatica partner SDK: start only if the user previously consented.
             infatica::init_from_settings(app.handle());
 

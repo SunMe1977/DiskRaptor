@@ -55,7 +55,8 @@
           "French",
           "Italian",
           "Spanish"
-        ]
+        ],
+        "installerHooks": "installer/consent-reset.nsh"
       }
     }
   }

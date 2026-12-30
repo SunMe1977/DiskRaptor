@@ -389,6 +389,33 @@ fn write_enabled(settings_path: &std::path::Path, enabled: bool) {
     }
 }
 
+/// If a previous install's uninstaller left a `.consent-reset` marker in the
+/// settings directory (written by the Windows NSIS uninstall hook), clear the
+/// persisted `infatica_sdk_enabled` flag so the reinstall asks for consent
+/// again. All other settings are preserved. The marker is removed afterwards.
+///
+/// No-op when the marker is absent (normal launches, Linux/macOS).
+pub fn apply_consent_reset_marker(settings_path: &std::path::Path) {
+    let Some(dir) = settings_path.parent() else {
+        return;
+    };
+    let marker = dir.join(".consent-reset");
+    if !marker.exists() {
+        return;
+    }
+    if let Ok(text) = std::fs::read_to_string(settings_path) {
+        if let Ok(mut value) = serde_json::from_str::<serde_json::Value>(&text) {
+            if let Some(obj) = value.as_object_mut() {
+                obj.remove("infatica_sdk_enabled");
+                if let Ok(json) = serde_json::to_string_pretty(&value) {
+                    let _ = std::fs::write(settings_path, json);
+                }
+            }
+        }
+    }
+    let _ = std::fs::remove_file(&marker);
+}
+
 /// Called at app startup: if the user previously consented, start the SDK.
 /// The SDK start happens off the UI thread so a slow/non-responsive native
 /// library can never block the window from appearing.
@@ -497,6 +524,32 @@ mod tests {
         let merged: serde_json::Value = serde_json::from_str(&raw).unwrap();
         assert_eq!(merged["theme"], "dark");
         assert_eq!(merged["infatica_sdk_enabled"], true);
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn consent_reset_marker_clears_flag_only() {
+        let dir =
+            std::env::temp_dir().join(format!("diskraptor-reset-test-{}", std::process::id()));
+        let path = dir.join("settings.json");
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+
+        // No marker -> settings untouched.
+        std::fs::write(&path, r#"{"infatica_sdk_enabled": true, "theme": "dark"}"#).unwrap();
+        apply_consent_reset_marker(&path);
+        assert!(enabled_in_settings(&path));
+
+        // Marker present -> flag removed, other keys preserved, marker deleted.
+        let marker = dir.join(".consent-reset");
+        std::fs::write(&marker, "").unwrap();
+        apply_consent_reset_marker(&path);
+        let raw = std::fs::read_to_string(&path).unwrap();
+        let value: serde_json::Value = serde_json::from_str(&raw).unwrap();
+        assert!(value.get("infatica_sdk_enabled").is_none());
+        assert_eq!(value["theme"], "dark");
+        assert!(!marker.exists());
 
         let _ = std::fs::remove_dir_all(&dir);
     }
