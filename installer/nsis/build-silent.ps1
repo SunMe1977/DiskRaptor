@@ -43,11 +43,16 @@ try {
   $payloadDir = $exe.Directory.FullName
   Write-Host "Payload: $payloadDir"
 
+  # Tauri >= 2.13 caches NSIS in a versioned dir (NSIS-3.13, ...); older
+  # versions used an unversioned `NSIS` dir. Globbing covers both without
+  # breaking when the toolset version is bumped.
   $makensis = @(
+    (Get-ChildItem -Path "$env:LOCALAPPDATA\tauri\NSIS-*\makensis.exe" -ErrorAction SilentlyContinue |
+      Select-Object -First 1 -ExpandProperty FullName),
     "$env:LOCALAPPDATA\tauri\NSIS\makensis.exe",
     "$env:ProgramFiles\NSIS\makensis.exe",
     "${env:ProgramFiles(x86)}\NSIS\makensis.exe"
-  ) | Where-Object { Test-Path $_ } | Select-Object -First 1
+  ) | Where-Object { $_ -and (Test-Path $_) } | Select-Object -First 1
   if (-not $makensis) {
     throw "makensis.exe not found - install NSIS (the Tauri bundler normally provides it)"
   }
