@@ -177,11 +177,16 @@ window.app.initSettings = function (config) {
         }
       }
 
-      // Infatica "keep free" toggle + privacy link.
+      // Infatica "keep free" toggle + privacy link. Load async so the toggle
+      // reflects the persisted value (cachedSettings is populated async and
+      // would otherwise always read the fallback on first paint).
       const infaticaEl = document.getElementById("settings-infatica");
       if (infaticaEl) {
-        const ie = getSetting("infatica_sdk_enabled", false);
-        if (typeof ie === "boolean") infaticaEl.checked = ie;
+        window.__TAURI__.invoke("load_settings", {}).then(function (s) {
+          if (s && typeof s.infatica_sdk_enabled === "boolean") {
+            infaticaEl.checked = s.infatica_sdk_enabled;
+          }
+        }).catch(function () {});
       }
       const infaticaPrivacy = document.getElementById("settings-infatica-privacy");
       if (infaticaPrivacy) {
