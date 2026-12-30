@@ -144,7 +144,11 @@
       })
       .then(function (settings) {
         if (settings == null) return;
-        if (typeof settings.infatica_sdk_enabled === "boolean") return; // already answered
+        // Only skip when the user has explicitly agreed (auto-start). If they
+        // declined or opted out (false), re-show the consent so they can
+        // re-consent — per the OPS compliance doc ("the consent screen may be
+        // shown again, allowing the user to re-consent").
+        if (settings.infatica_sdk_enabled === true) return;
         return showConsentDialog().then(function (accepted) {
           return window.__TAURI__.invoke("set_infatica_enabled", {
             enabled: !!accepted,
