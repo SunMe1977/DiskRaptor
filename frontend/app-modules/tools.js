@@ -225,8 +225,9 @@ resetAllState(
           const scanTimeout = document.getElementById("settings-scan-timeout");
           if (scanTimeout) scanTimeout.value = 120;
           if (defPath) defPath.value = scanPath.value || "";
-          if (selTheme) selTheme.value = "auto";
-          if (selLang) selLang.value = "auto";
+          // NOTE: do NOT reset theme/language to "auto" here — that clobbered a
+          // user's saved dark mode with "System"/light until the async load
+          // below corrected it. The load_settings callback sets the real values.
           window.__TAURI__
             .invoke("load_settings", {})
             .then(function (s) {
@@ -236,6 +237,8 @@ resetAllState(
                   defPath.value = s.default_scan_path;
                 if (selTheme && s.theme)
                   selTheme.value = s.theme;
+                else if (selTheme)
+                  selTheme.value = "dark";
                 if (selLang && s.language)
                   selLang.value = s.language;
                 // The Infatica consent dialog can change this toggle outside the

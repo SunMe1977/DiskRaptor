@@ -211,11 +211,15 @@ window.app.initSettings = function (config) {
         if (m === "pie" || m === "treemap" || m === "bar") diagramEl.value = m;
       }
 
-      // Theme dropdown: load saved theme so Save doesn't reset it to "auto".
+      // Theme dropdown: load saved theme async. `cachedSettings` is populated
+      // asynchronously, so a synchronous read here would fall back to "auto"
+      // and show the wrong value (and default to light on system-light setups).
       const themeSel = document.getElementById("settings-theme");
       if (themeSel) {
-        const t = getSetting("theme", "auto");
-        if (t === "auto" || t === "dark" || t === "light") themeSel.value = t;
+        window.__TAURI__.invoke("load_settings", {}).then(function (s) {
+          const t = s && s.theme;
+          themeSel.value = (t === "auto" || t === "light" || t === "dark") ? t : "dark";
+        }).catch(function () {});
       }
 
         // Scheduled reports: load saved schedule into the controls.
