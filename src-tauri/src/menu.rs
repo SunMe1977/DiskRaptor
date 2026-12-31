@@ -428,9 +428,7 @@ pub fn handle_menu_event<R: tauri::Runtime>(app: &tauri::AppHandle<R>, id: &str)
             app.exit(0);
         }
         "check_updates" => run("if(window.__checkUpdate)window.__checkUpdate();"),
-        "settings" => {
-            run("var s=document.getElementById('settings-overlay');if(s)s.style.display='flex';")
-        }
+        "settings" => click(".tools-item[data-action='settings']"),
         "about" | "about_help" => {
             run("var o=document.getElementById('about-overlay');if(o)o.classList.add('active');")
         }
