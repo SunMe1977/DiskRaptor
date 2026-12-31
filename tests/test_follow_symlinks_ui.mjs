@@ -1,10 +1,17 @@
-import { runTest, jsExpr, assert, clickById, sleep, waitForOverlay, setValue } from "./test_shared.mjs";
+import { runTest, jsExpr, assert, clickById, sleep, waitForOverlay, setValue, waitFor } from "./test_shared.mjs";
 
 runTest("DiskRaptor Follow Symlinks Toggle Test", 9272, async (cdp, scanPath) => {
-  const chkFollow = await jsExpr(cdp, `document.getElementById('chk-follow-symlinks') ? 'found' : 'not-found'`);
-  assert("Follow symlinks toggle exists", chkFollow === "found");
+  // The follow-symlinks toggle is created dynamically by app init(), after the
+  // static #scan-path element that launchAndConnect waits for. Poll for it so
+  // the test never races app startup (the old immediate check flaked when init
+  // hadn't reached the toolbar-yet code yet).
+  const chkFollow = await waitFor(async () => {
+    const v = await jsExpr(cdp, `document.getElementById('chk-follow-symlinks') ? 'found' : 'not-found'`);
+    return v === "found";
+  }, { timeout: 10000, interval: 100, label: "follow-symlinks toggle" });
+  assert("Follow symlinks toggle exists", chkFollow === true);
 
-  if (chkFollow === "found") {
+  if (chkFollow === true) {
     const checkbox = await jsExpr(cdp, `document.getElementById('chk-follow-symlinks')?.querySelector('input[type="checkbox"]') ? 'found' : 'not-found'`);
     assert("Follow symlinks checkbox exists", checkbox === "found");
 
