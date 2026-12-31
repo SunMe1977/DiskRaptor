@@ -246,9 +246,14 @@ resetAllState(
                 const infaticaEl = document.getElementById("settings-infatica");
                 if (infaticaEl) infaticaEl.checked = s.infatica_sdk_enabled === true;
               }
+              // Show the panel only after the controls are populated, so an
+              // in-flight async refresh can't overwrite a value the user already
+              // changed (e.g. toggling the SDK consent then hitting Save).
+              so.style.display = "flex";
             })
-            .catch(function () {});
-          so.style.display = "flex";
+            .catch(function () {
+              so.style.display = "flex";
+            });
         }
       } else if (action === "duplicates") {
         const dupBtn = document.getElementById("btn-duplicates");

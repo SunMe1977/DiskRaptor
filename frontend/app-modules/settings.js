@@ -300,7 +300,10 @@ window.app.initSettings = function (config) {
                 });
             }
             if (infaticaEl) {
-              window.__TAURI__
+              // Await the SDK consent write so it completes before save_settings
+              // (both do a read-modify-write on settings.json; if they overlapped
+              // the flag could be lost).
+              await window.__TAURI__
                 .invoke("set_infatica_enabled", { enabled: infaticaEl.checked })
                 .catch(function (e) {
                   window.showToast(__t("toast.failed").replace("{err}", e && e.message ? e.message : e), "error");
