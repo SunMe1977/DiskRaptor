@@ -1,9 +1,7 @@
-import { runTest, assert, sleep, BIN_PATH, TAURI_DEBUG_PATH, TAURI_RELEASE_PATH } from "./test_shared.mjs";
+import { runTest, assert, sleep } from "./test_shared.mjs";
 import * as path from "path";
 import * as fs from "fs";
 import * as os from "os";
-
-const isTauri = BIN_PATH === TAURI_DEBUG_PATH || BIN_PATH === TAURI_RELEASE_PATH;
 
 runTest("DiskRaptor Downloads Cleanup Test", 9230, async (cdp) => {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "diskraptor-test-downloads-"));
@@ -87,10 +85,12 @@ runTest("DiskRaptor Downloads Cleanup Test", 9230, async (cdp) => {
   };
   await jsInvokeSafe(cdp, `window.__TAURI__.invoke('save_settings', ${JSON.stringify(restore)})`);
 
-// Test file ops commands (no-op, just check no throw)
+// Test file ops commands. Fire-and-forget: open_explorer/open_terminal spawn
+// external processes (xdg-open/terminal) that can block on a headless runner
+// with no file manager, so drop the promise instead of awaiting the invoke.
    console.log("\n  Testing file ops commands...");
-   await jsInvokeSafe(cdp, `window.__TAURI__.invoke('open_explorer', {path: ${JSON.stringify(tmpDir)}})`).catch(() => {});
-   await jsInvokeSafe(cdp, `window.__TAURI__.invoke('open_terminal', {path: ${JSON.stringify(tmpDir)}})`).catch(() => {});
+   await jsInvokeSafe(cdp, `window.__TAURI__.invoke('open_explorer', {path: ${JSON.stringify(tmpDir)}}); 'ok'`).catch(() => {});
+   await jsInvokeSafe(cdp, `window.__TAURI__.invoke('open_terminal', {path: ${JSON.stringify(tmpDir)}}); 'ok'`).catch(() => {});
 
   // Test delete_path (move to trash) via IPC
   console.log("\n  Testing delete_path...");
@@ -132,18 +132,9 @@ runTest("DiskRaptor Downloads Cleanup Test", 9230, async (cdp) => {
 
 // Helper: invoke via CDP or direct file for Tauri mode
 async function jsInvokeSafe(cdp, expr) {
-  if (isTauri) {
-    // In Tauri mode, we inject JS via CDP but the result may not return
-    // So just fire and forget
-    const r = await cdp.send("Runtime.evaluate", {
-      expression: expr,
-      returnByValue: true,
-      awaitPromise: true,
-    });
-    return r?.result?.result?.value;
-  } else {
-    // Qt mode: use standard jsInvoke
-    const mod = await import("./test_shared.mjs");
-    return mod.jsInvoke(cdp, expr);
-  }
+  const mod = await import("./test_shared.mjs");
+  // Use the shared jsExpr (retries a transient CDP timeout) instead of a raw
+  // Runtime.evaluate, which could lose an eval under parallel CI load and
+  // stall the test until the whole run timed out.
+  return mod.jsExpr(cdp, expr);
 }

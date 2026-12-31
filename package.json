@@ -98,14 +98,14 @@
   },
   "dependencies": {
     "sharp": "^0.35.6",
-    "ws": "^8.23.3"
+    "ws": "^8.23.4"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
     "@tauri-apps/cli": "^2.13.1",
     "esbuild": "^0.28.2",
     "eslint": "^10.17.0",
-    "globals": "^17.13.0",
+    "globals": "^17.15.1",
     "playwright": "^1.66.1"
   }
 }
